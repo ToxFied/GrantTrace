@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { buildContract } from "../../src/contract/build.js";
 import type { Observation } from "../../src/contract/observation.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import type { LiveCommentTransport } from "../../src/proof/comment-transport.js";
 import { LiveFixtureConfig } from "../../src/proof/live-config.js";
 import { executeProof } from "../../src/proof/orchestrator.js";
@@ -29,7 +29,7 @@ const commentObservation: Observation = {
   evidenceSource: "runtime_header",
   finding: null,
 };
-const contract = buildContract([commentObservation], fixtureCatalog);
+const contract = buildContract([commentObservation], githubPermissionCatalog);
 
 describe("proof orchestration", () => {
   let config: LiveFixtureConfig;

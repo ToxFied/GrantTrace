@@ -1,7 +1,7 @@
 {
   "name": "granttrace",
   "version": "0.1.0-beta.2",
-  "description": "Track which GitHub App permissions each tested behavior actually uses",
+  "description": "Find out which permissions your GitHub App really uses, from the tests you already have",
   "type": "module",
   "types": "./dist/index.d.ts",
   "sideEffects": false,
@@ -35,7 +35,7 @@
     "cli"
   ],
   "engines": {
-    "node": ">=22"
+    "node": "^22.15.0 || >=23.5.0"
   },
   "publishConfig": {
     "access": "public",
@@ -63,13 +63,13 @@
     "build": "tsc -p tsconfig.build.json && node scripts/prepare-dist.mjs",
     "clean:dist": "node scripts/clean-dist.mjs",
     "docs:build": "pnpm --dir website build",
-    "docs:capture-cli": "tsx scripts/capture-cli-screenshots.mjs",
+    "docs:capture-cli": "pnpm build && node scripts/capture-cli-screenshots.mjs",
     "docs:dev": "pnpm --dir website dev",
     "docs:typecheck": "pnpm --dir website typecheck",
     "docs:validate": "node scripts/validate-docs.mjs",
     "granttrace": "tsx src/cli/bin.ts",
-    "catalog:review": "node scripts/review-catalog.mjs",
-    "case-study:runtime": "node --import=tsx scripts/run-all-contributors-runtime-pilot.mjs",
+    "catalog:generate": "node scripts/generate-catalog.mjs",
+    "case-study": "node scripts/record-real-apps.mjs",
     "ci:validate": "node scripts/validate-ci.mjs",
     "contract:reproduce": "node scripts/reproduce-contract.mjs",
     "leakage:scan": "node scripts/leakage-scan.mjs",
@@ -87,13 +87,17 @@
   },
   "dependencies": {
     "@octokit/core": "7.0.6",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.3",
+    "@octokit/auth-app": "8.3.1",
     "@types/node": "22.20.5",
     "@vitest/coverage-v8": "5.0.5",
+    "axios": "1.23.0",
     "fast-check": "4.10.2",
+    "nock": "15.0.7",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
     "vitest": "5.0.5"

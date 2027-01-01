@@ -1,175 +1,108 @@
-import { execFileSync, spawn } from "node:child_process";
+// Runs the real CLI against a mocked GitHub and renders what it printed.
+// Needs rsvg-convert (librsvg).
+
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const assetDirectory = join(projectRoot, "website", "public", "cli");
-const tempProject = await mkdtemp(
-  join(tmpdir(), "granttrace-cli-screenshots-"),
-);
-const environment = { ...process.env };
-delete environment.CI;
-delete environment.GITHUB_ACTIONS;
-environment.NODE_NO_WARNINGS = "1";
+import { styleCliOutput } from "../dist/cli/context.js";
+import { runCli } from "../dist/cli/main.js";
+import { portableTemporaryAcceptanceEnvironment } from "./lib/process.mjs";
+import { projectRoot } from "./lib/project.mjs";
 
-await mkdir(assetDirectory, { recursive: true });
+const APP_YML = `default_events:
+  - issue_comment
+default_permissions:
+  checks: read
+  contents: write
+  issues: write
+  metadata: read
+`;
+const COLORS = {
+  31: "#ff7b72",
+  32: "#56d364",
+  33: "#ffd33d",
+};
+const COLUMN_WIDTH = 10.25;
+const LINE_HEIGHT = 25;
+const PADDING = 32;
+
+const assets = join(projectRoot, "website", "public", "cli");
+const project = await mkdtemp(join(tmpdir(), "granttrace-screenshots-"));
+const scenario = join(projectRoot, "test", "fixtures", "clients", "triage-issue.mjs");
+const record = ["record", "triage", "--", process.execPath, scenario];
 
 try {
-  const tsxImport = fileURLToPath(import.meta.resolve("tsx"));
-  const fixture = join(
-    projectRoot,
-    "test",
-    "fixtures",
-    "children",
-    "instrumented.ts",
-  );
-  const command = [
-    "pnpm exec granttrace record --no-review issue-triage -- \\",
-    "pnpm test -- issue-triage",
-  ].join("\n");
-
-  await captureStep("01-record", command, 0, async () => {
-    return runCliProcess([
-      "record",
-      "--no-review",
-      "issue-triage",
-      "--",
-      process.execPath,
-      "--import",
-      tsxImport,
-      fixture,
-    ]);
-  });
-
-  await captureStep("02-review", "pnpm exec granttrace check", 6, async () => {
-    return runCliProcess(["check"]);
-  });
-
-  await captureStep(
-    "03-accept",
-    "pnpm exec granttrace check --accept",
-    0,
-    async () => {
-      return runCliProcess(["check", "--accept"]);
-    },
-  );
+  await mkdir(assets, { recursive: true });
+  await writeFile(join(project, "app.yml"), APP_YML);
+  await capture("01-record", "granttrace record triage -- npm test", 0, record);
+  await capture("03-audit", "granttrace audit app.yml", 6, ["audit", "app.yml"]);
+  await granttrace([...record, "--commit-labels"], 6);
+  await capture("02-check", "granttrace check", 6, ["check"]);
 } finally {
-  await rm(tempProject, { recursive: true, force: true });
+  await rm(project, { recursive: true, force: true });
 }
 
-async function captureStep(name, command, expectedExitCode, operation) {
-  const result = await operation();
-  if (result.code !== expectedExitCode) {
-    throw new Error(
-      `Screenshot ${name} exited ${String(result.code)}; expected ${String(expectedExitCode)}.`,
-    );
-  }
-  const transcript = `${result.stdout}${result.stderr}`.trim() + "\n";
-  const svgPath = join(tempProject, `${name}.svg`);
-  const pngPath = join(assetDirectory, `${name}.png`);
-  await writeFile(svgPath, terminalSvg(command, transcript));
-  execFileSync("rsvg-convert", ["-o", pngPath, svgPath]);
+async function capture(name, command, exitCode, args) {
+  const output = await granttrace(args, exitCode);
+  const lines = [`\u001b[1m$ ${command}\u001b[0m`, "", ...styleCliOutput(output.trim()).split("\n")];
+  const svg = join(project, `${name}.svg`);
+  await writeFile(svg, terminalSvg(lines));
+  execFileSync("rsvg-convert", ["--zoom", "2", "-o", join(assets, `${name}.png`), svg]);
 }
 
-function runCliProcess(args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(
-      process.execPath,
-      ["--import", fileURLToPath(import.meta.resolve("tsx")), join(projectRoot, "src", "cli", "bin.ts"), ...args],
-      {
-        cwd: tempProject,
-        env: environment,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-    let stdout = "";
-    let stderr = "";
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      stderr += chunk;
-    });
-    child.once("error", reject);
-    child.once("close", (code) => resolve({ code, stdout, stderr }));
+/** Accepts the first contract, as a person would, and declines later ones. */
+async function granttrace(args, expectedExitCode) {
+  let output = "";
+  const stream = {
+    write(value) {
+      output += value;
+      return true;
+    },
+  };
+  const exitCode = await runCli(args, {
+    cwd: project,
+    environment: portableTemporaryAcceptanceEnvironment(),
+    stdout: stream,
+    stderr: stream,
+    confirm: async (question) => {
+      output += `${question}${expectedExitCode === 0 ? "y" : "n"}\n\n`;
+      return expectedExitCode === 0;
+    },
   });
+  if (exitCode !== expectedExitCode) {
+    throw new Error(`${args[0]} exited ${exitCode}, not ${expectedExitCode}.\n${output}`);
+  }
+  return output;
 }
 
-function terminalSvg(command, transcript) {
-  const commandLines = command.split("\n");
-  const lines = [...commandLines, "", ...transcript.split("\n")];
-  const lineHeight = 25;
-  const padding = 34;
-  const chromeHeight = 58;
-  const width = 1280;
-  const height = chromeHeight + padding * 2 + lines.length * lineHeight;
-  const text = lines
-    .map((line, index) => {
-      const y = chromeHeight + padding + (index + 1) * lineHeight;
-      const prompt =
-        index === 0 ? "$ " : index < commandLines.length ? "> " : "";
-      const content = escapeXml(`${prompt}${line}`);
-      const fill = index < commandLines.length ? "#c9f27b" : lineColor(line);
-      return `<text x="${padding}" y="${y}" fill="${fill}" class="terminal-text">${content}</text>`;
-    })
-    .join("\n");
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <style>
-    .terminal-text { font: 17px Menlo, Monaco, 'SFMono-Regular', monospace; }
-    .window-title { font: 14px Menlo, Monaco, 'SFMono-Regular', monospace; }
-  </style>
-  <rect width="${width}" height="${height}" fill="#050505"/>
-  <rect width="${width}" height="${chromeHeight}" fill="#111111"/>
-  <circle cx="28" cy="29" r="7" fill="#ff5f57"/>
-  <circle cx="52" cy="29" r="7" fill="#febc2e"/>
-  <circle cx="76" cy="29" r="7" fill="#28c840"/>
-  <text x="${width / 2}" y="35" text-anchor="middle" fill="#9a9a9a" class="window-title">granttrace · local fixture</text>
-  ${text}
+/** Each line is plain or wholly styled, which is all styleCliOutput produces. */
+function terminalSvg(lines) {
+  const parsed = lines.map((line) => {
+    const match = /^((?:\u001b\[\d+m)+)(.*)\u001b\[0m$/u.exec(line);
+    const codes = [...(match?.[1] ?? "").matchAll(/\d+/gu)].map(Number);
+    return { codes, text: match?.[2] ?? line };
+  });
+  const columns = Math.max(...parsed.map(({ text }) => text.length));
+  const width = Math.ceil(columns * COLUMN_WIDTH + PADDING * 2);
+  const height = parsed.length * LINE_HEIGHT + PADDING * 2 - 8;
+  const text = parsed.map(({ codes, text }, index) => {
+    const fill = COLORS[codes.find((code) => code in COLORS)] ?? "#ffffff";
+    const weight = codes.includes(1) ? 700 : 400;
+    const opacity = codes.includes(2) ? 0.65 : 1;
+    return `<text xml:space="preserve" x="${PADDING}" y="${PADDING + 16 + index * LINE_HEIGHT}" fill="${fill}" font-weight="${weight}" opacity="${opacity}">${escapeXml(text)}</text>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+  <style>text { font-family: Menlo, 'DejaVu Sans Mono', monospace; font-size: 17px; }</style>
+  <rect width="${width}" height="${height}" fill="#000000"/>
+  ${text.join("\n  ")}
 </svg>`;
 }
 
-function lineColor(line) {
-  if (
-    /^GrantTrace .* (passed|accepted|complete|started|initialized)$/.test(line) ||
-    line === "GrantTrace initialized" ||
-    line === "GrantTrace is ready for local recording"
-  ) {
-    return "#9ee493";
-  }
-  if (line === "GrantTrace contract review required") {
-    return "#ffd166";
-  }
-  if (
-    /^Changes  |^New permission|^Decision|^Next|^Coverage|^Observed in|^Selected permission contract/.test(
-      line,
-    )
-  ) {
-    return "#78c7ff";
-  }
-  if (/^  [\w-]+: (read|write)$/.test(line)) {
-    return "#9ee493";
-  }
-  if (line.startsWith("  ")) {
-    return "#d7d7d7";
-  }
-  return "#f4f4f4";
-}
-
 function escapeXml(value) {
-  return value.replace(
-    /[&<>"']/g,
-    (character) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&apos;",
-      })[character],
-  );
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }

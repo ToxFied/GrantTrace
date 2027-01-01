@@ -24,13 +24,11 @@ describe("public-beta CLI surface", () => {
     });
     expect(await runCli(["--help"], help.context)).toBe(0);
     expect(help.stdout()).toContain(`GrantTrace ${TOOL_VERSION}`);
-    expect(help.stdout()).toContain("granttrace init");
-    expect(help.stdout()).toContain("granttrace doctor");
-    expect(help.stdout()).toContain("granttrace keep add|remove|list");
-    expect(help.stdout()).toContain("granttrace frontier list|select");
-    expect(help.stdout()).toContain("granttrace scenario");
+    for (const command of ["record", "check", "audit", "explain", "keep"]) {
+      expect(help.stdout()).toMatch(new RegExp(`^  ${command} `, "mu"));
+    }
     expect(help.stdout()).toContain("granttrace help <command>");
-    expect(help.stdout()).toContain("Untested behavior is outside the claim");
+    expect(help.stdout()).toContain("nothing else");
     expect(help.stdout()).not.toMatch(/\u001b\[[0-9;]*m/u);
 
     const version = captureContext("/", { NO_COLOR: "1" });
@@ -95,7 +93,7 @@ describe("manual keeps", () => {
         invalid.context,
       ),
     ).toBe(2);
-    expect(invalid.stderr()).toContain("requires a committed");
+    expect(invalid.stderr()).toContain("a reason of 1 to 240 characters");
 
     const output = captureContext(directory, {});
     expect(
@@ -110,7 +108,7 @@ describe("manual keeps", () => {
         output.context,
       ),
     ).toBe(0);
-    expect(output.stdout()).toContain("not call it observed or proven necessary");
+    expect(output.stdout()).toContain("Manual keep added");
 
     const stored = JSON.parse(
       await readFile(join(directory, "granttrace.lock.json"), "utf8"),
@@ -141,7 +139,7 @@ describe("manual keeps", () => {
         observed.context,
       ),
     ).toBe(2);
-    expect(observed.stderr()).toContain("already select that access level");
+    expect(observed.stderr()).toContain("already need that access");
 
     const mandatory = captureContext(directory, {});
     expect(
@@ -156,7 +154,7 @@ describe("manual keeps", () => {
         mandatory.context,
       ),
     ).toBe(2);
-    expect(mandatory.stderr()).toContain("mandatory baseline");
+    expect(mandatory.stderr()).toContain("every GitHub App already has metadata: read");
   });
 
   it.each([

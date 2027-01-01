@@ -1,133 +1,104 @@
 ---
 title: Limitations
-description: Exact boundaries and unsupported cases in GrantTrace's guarantee.
+description: What GrantTrace can't see, and what its results don't prove.
 ---
-
-GrantTrace is dynamic, scenario-bound, and REST-only. These boundaries are
-part of the result, not footnotes.
 
 ## Coverage
 
-- A contract describes only GitHub REST operations exercised by the named,
-  recorded scenarios.
-- A passing check or proof does not certify untested code paths, missing test
-  cases, webhook handling, background jobs, or production-only behavior.
-- A permission absent from the contract is not automatically safe to remove
-  from an existing App installation.
-- Automatic recording and proof observe supported requests through Node's
-  global `fetch` only when they target exactly `https://api.github.com`,
-  including standard Octokit clients. Off-origin responses are ignored even
-  when they include a permission-like header. Custom fetch
-  implementations, custom transports, workers or subprocesses that discard the
-  injected Node options, non-Node runtimes, and unsupported GitHub Enterprise
-  endpoints are outside automatic coverage. The explicit
-  `GrantTraceOctokit` constructor or exact-version plugin composition is the
-  fallback for compatible advanced Octokit setups. GrantTrace does not
-  intercept arbitrary network traffic.
-- Re-recording a scenario replaces its prior local evidence. It does not
-  combine multiple historical executions or measure test coverage.
-- The pinned catalog covers 49 route templates, not the whole GitHub REST API.
-  Unknown templates fail closed. Exact coverage is in
-  [REST catalog](/docs/catalog).
+- A contract covers the GitHub REST requests your recorded scenarios made. Code
+  that no scenario runs is missing from it, and so is anything that only happens
+  in production.
+- A permission missing from the contract is not automatically safe to remove
+  from a live App. `audit` says the same under its results.
+- Recording a scenario again replaces its earlier recording. Runs are not
+  merged.
 
-## APIs and permission modeling
+## What the recorder sees
 
-- GitHub REST API `2026-03-10` is the only supported API version.
-- GraphQL is unsupported and blocks coverage.
-- GrantTrace models `read` and `write`. Any other access level, including
-  `admin`, fails closed rather than being coerced to `write`.
-- Runtime accepted-permission headers are not documented as universally
-  present. Missing runtime evidence uses the pinned catalog only for a known
-  route; otherwise it blocks.
-- A change in runtime header availability can change evidence provenance and
-  therefore block exact reproduction even when selected permissions stay the
-  same.
-- GitHub's route documentation sometimes lists conditional “additional
-  permissions” without an unambiguous AND/OR relationship. Those routes are
-  excluded until authoritative evidence supports a precise DNF requirement.
-- `@octokit/app-permissions` is not authoritative. Its published data is stale
-  and its flattened model loses alternatives.
+It sees requests to `https://api.github.com` and to `https://uploads.github.com`
+from Node.js processes. `record --api-url` adds one more address, for tests that
+talk to a stand-in server:
 
-## Contracts and migration
+| Client | Recorded |
+| --- | --- |
+| Global `fetch` and Octokit | yes |
+| axios, got, node-fetch, `node:http` | yes |
+| The same clients mocked with nock or msw | yes |
+| Octokit with a replaced `fetch` | yes, including in Jest and Vitest, unless a bundler put Octokit in your own file |
+| A replaced `fetch` that your code calls directly | no |
+| A mocked Octokit object, such as `{ issues: { createComment: fn } }` | no, nothing is sent |
+| `fetch` or `request` imported from the undici package | no |
+| Other languages, `curl`, `git` | no |
+| A child process or worker that drops `NODE_OPTIONS` | no |
 
-- Schema v3 attributes routes to scenario names, not commands, test files, or
-  source-code locations.
-- A schema-v1 contract is read conservatively by attributing every route to
-  every declared scenario. Released schema-v2 contracts are read only after
-  their deterministic-default selection is validated. Both versions block
-  mutation and `prove` until current recordings are reviewed and accepted as
-  v3.
-- Contract acceptance is a human decision. An interactive `record` prompt or
-  `check --accept` can accept a coverage contraction just as it can accept an
-  addition; review removals carefully. Noninteractive recording never accepts.
-- The deterministic default solution is one risk-policy choice among the
-  nondominated frontier, not proof that every alternative is worse. Reviewers
-  can explicitly commit another complete frontier assignment; GrantTrace does
-  not choose one silently in automation.
-- Manual keeps are global to the accepted contract and therefore requested in
-  every scenario proof. They are explicitly retained access, never observed
-  or proven necessity. Retiring the final scenario preserves validated keeps
-  until they are explicitly removed.
+For a client it misses, use the [explicit adapter](/docs/instrument-octokit).
+
+A test suite that replaces some calls in a way GrantTrace can't see still passes
+with the rest. Compare the request count that `record` prints with what you
+expect.
+
+## Requests it can't account for
+
+These are kept as unknowns. They fail `check` with exit 7 until someone accepts
+them with `check --accept --allow-unknown`:
+
+- GraphQL queries, because GitHub publishes no permissions for them
+- REST routes whose permissions GitHub doesn't document
+- paths that match no documented route
+- API versions other than `2022-11-28` and `2026-03-10`
+- a response header that is malformed or disagrees with the documentation
+
+GitHub Enterprise Server has no support at all. Requests to it are ignored.
+
+## Permission data
+
+- The data is as correct as GitHub's documentation. When tests use mocked
+  responses, no live response confirms it.
+- Some requests need an extra permission that depends on their content, such as
+  `workflows: write` for files under `.github/workflows`. GrantTrace never looks
+  at content, so it lists the permission separately and doesn't select it.
+- `single_file` counts as `contents` access in an audit. Recordings have no
+  paths, so GrantTrace can't tell whether it was the registered file.
+- Issues and pull requests share some routes, such as the one that posts a
+  comment. GitHub's docs accept either permission there without saying whether the
+  choice depends on which of the two it is. If your App comments on pull requests,
+  prefer the set with `pull_requests: write`.
+- The selected set is one choice among equally small ones. Nothing says it is the
+  best for you. See [`frontier`](/docs/cli-reference#frontier).
+
+## Contracts
+
+- A route is attributed to scenarios. Commands, test files and source lines are
+  not stored.
+- Contracts with schema v1 or v2 can be read, but must be reviewed and accepted
+  as v3 before they can be changed or proven.
+- Manual keeps apply to the whole contract, so every live proof requests them.
+  They record a decision and are never evidence.
 
 ## Live proof
 
-- Live proof depends on the reliability and coverage of the user's test,
-  GitHub's availability, and a correctly configured disposable fixture.
-- Proof is scenario-scoped. It reproduces the accepted route/evidence slice
-  for one scenario and does not execute every scenario automatically.
-- Before loading credentials, proof requires exact tool/API/catalog identity
-  and rebinds every accepted route DNF to the current pinned catalog.
-- Production proof has no broad-token discovery path. It mints only restricted
-  positive and applicable negative-control tokens after validation succeeds.
-- GitHub adds mandatory `metadata:read` to repository installation tokens.
-  GrantTrace reports it separately and requires effective permissions to
-  equal scenario-selected permissions plus all manual keeps plus that
-  baseline.
-- A raw token response that omits effective permissions, reports additional
-  access, reports missing access, cannot prove exactly one expected
-  repository, or has an implausible expiry blocks proof.
-- Built-in negative controls currently cover only issue-comment reads and
-  issue-comment creation. A control is not applicable when the route is
-  absent, removing `issues` would leave another valid alternative, or an
-  `issues` manual keep prevents removal.
-- Proof strength is calculated only from those built-in controls. A successful
-  reproduction with no applicable control says `restricted_scope_reproduced`;
-  coverage of only some selected permissions says
-  `necessity_partially_tested`. `necessity_tested` requires coverage of every
-  selected permission, but remains limited to the named scenario and does not
-  claim that manual keeps or mandatory access are necessary.
-- Necessity strength covers permission-name removal only. It does not establish
-  that `write` rather than `read` is the minimal access level for a permission.
-- An authorization-shaped `403` is accepted only in the focused negative
-  control. Authentication failures, rate limits, hidden resources, expiry,
-  outages, test failures, and generic nonzero exits remain distinct.
-- Mutating controls are reversible but still make a live request. Unexpected
-  success fails; cleanup failure prevents an unqualified pass.
-- The restricted proof environment isolates App broker credentials but is not
-  an OS sandbox. The proof child receives a short-lived installation token and
-  can use or print it.
-- `sourceCommit` in a proof report is HEAD only for a clean Git index and
-  worktree. Dirty, untracked, unavailable, and non-Git states produce `null`;
-  this field is provenance context, not a signed attestation.
+- It runs one scenario at a time, on macOS and Linux. Windows is refused because
+  GrantTrace can't confirm there that every child process has ended.
+- Negative controls exist for reading and creating issue comments only. Other
+  permissions are reported as reproduced, which is a weaker claim.
+- A control removes a whole permission. It can't show that `write` was needed
+  where `read` might do.
+- Mutating controls make real requests to the test repository. If cleanup fails,
+  the proof fails.
+- The test process receives a short-lived installation token and could print it.
+  The App's private key never reaches it.
+- `sourceCommit` is filled in only for a clean checkout, and it isn't a
+  signature.
 
-## Privacy and operations
+[Live proof](/docs/live-proof) explains the results in full.
 
-- GrantTrace streams child stdout/stderr. It does not retain output, but it
-  cannot stop user test code from printing secrets.
-- `record` inherits the ordinary test environment. Treat the scenario as
-  trusted code.
-- Local `.granttrace/` data is automatically ignored by the first recording,
-  not encrypted. `init` remains an optional explicit setup command.
-- macOS Keychain support shells out to `/usr/bin/security`; other platforms
-  must use an environment secret or an absolute private-key file.
-- Private-key file validation requires an owned, nonsymlink parent directory
-  with exact mode `0700` and an owned regular file with exact mode `0600`.
-- On Unix-like systems, managed children run in their own process group so
-  timeout and interrupt escalation reaches descendants. Live proof is blocked
-  on Windows because equivalent arbitrary descendant cleanup cannot be
-  verified. Recording can launch commands there, but reports cleanup failure
-  because GrantTrace cannot verify descendants after the command exits.
-  Checking, analysis, and contract review remain supported there.
-- The package and CI checks reduce accidental leakage and supply-chain risk;
-  they cannot eliminate compromise of Node, pnpm, GitHub Actions, dependencies,
-  or the operator's machine.
+## Privacy and platforms
+
+- GrantTrace doesn't store the output of your test command, but it can't stop the
+  command from printing a secret.
+- `.granttrace/` is ignored by Git. It isn't encrypted.
+- On Windows, `record` runs the command but reports a cleanup failure, for the
+  reason above. `check`, `audit`, `explain` and `analyze` work there.
+- macOS Keychain support calls `/usr/bin/security`. Other systems use an
+  environment secret or a private-key file with mode `0600` inside a directory
+  with mode `0700`.

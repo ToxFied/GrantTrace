@@ -1,14 +1,17 @@
 import {
   assignmentKey,
+  canonicalDNFKey,
   canonicalizeAssignment,
-  canonicalizeDNF,
   comparePermissionLevels,
+  LEVEL_RANK,
   maxPermissionLevel,
+  simplifyDNF,
 } from "./canonical.js";
 import { compareAscii } from "../deterministic.js";
 import type {
   PermissionAssignment,
   PermissionConjunction,
+  PermissionDNF,
   PermissionLevel,
   RouteRequirement,
 } from "./types.js";
@@ -24,6 +27,11 @@ export type SolverResult = {
   frontier: PermissionAssignment[];
 };
 
+const ACCESS_WEIGHT: Readonly<Record<PermissionLevel, number>> = {
+  read: 1,
+  write: 4,
+  admin: 16,
+};
 const DEFAULT_MAX_COMBINATIONS = 16_384;
 const DEFAULT_MAX_FRONTIER = 1_024;
 
@@ -35,7 +43,7 @@ export class SolverLimitError extends Error {
 }
 
 export function solvePermissionContract(
-  requirements: RouteRequirement[],
+  requirements: readonly Pick<RouteRequirement, "alternatives">[],
   options: SolverOptions = {},
 ): SolverResult {
   const maxCombinations =
@@ -47,13 +55,10 @@ export function solvePermissionContract(
   }
 
   const baseline = canonicalizeAssignment(options.baseline ?? {});
-  let frontier: PermissionAssignment[] = [baseline];
-  const orderedRequirements = [...requirements].sort((left, right) =>
-    compareAscii(routeKey(left), routeKey(right)),
-  );
+  const { forced, choices } = settleForcedPermissions(requirements, baseline);
+  let frontier: PermissionAssignment[] = [forced];
 
-  for (const requirement of orderedRequirements) {
-    const alternatives = canonicalizeDNF(requirement.alternatives);
+  for (const alternatives of choices) {
     const combinationCount = frontier.length * alternatives.length;
     if (combinationCount > maxCombinations) {
       throw new SolverLimitError(
@@ -81,6 +86,48 @@ export function solvePermissionContract(
   return {
     selected: removeBaseline(selected, baseline),
     frontier: frontier.map((assignment) => removeBaseline(assignment, baseline)),
+  };
+}
+
+/**
+ * A route with one alternative leaves nothing to choose, so every solution
+ * contains it. Granting those first often settles other routes or narrows them
+ * to one alternative as well. Only real choices reach the search.
+ */
+function settleForcedPermissions(
+  requirements: readonly Pick<RouteRequirement, "alternatives">[],
+  baseline: PermissionAssignment,
+): { forced: PermissionAssignment; choices: PermissionDNF[] } {
+  let forced = baseline;
+  let choices = new Map<string, PermissionDNF>();
+  for (const { alternatives } of requirements) {
+    choices.set(canonicalDNFKey(alternatives), alternatives);
+  }
+
+  let settled = false;
+  while (!settled) {
+    settled = true;
+    const remaining = new Map<string, PermissionDNF>();
+    for (const alternatives of choices.values()) {
+      const open = simplifyDNF(alternatives, forced);
+      const [only, ...others] = open;
+      if (only !== undefined && others.length === 0) {
+        if (only.length > 0) {
+          forced = joinConjunction(forced, only);
+          settled = false;
+        }
+        continue;
+      }
+      remaining.set(canonicalDNFKey(open), open);
+    }
+    choices = remaining;
+  }
+
+  return {
+    forced,
+    choices: [...choices.entries()]
+      .sort(([left], [right]) => compareAscii(left, right))
+      .map(([, alternatives]) => alternatives),
   };
 }
 
@@ -179,10 +226,6 @@ function pruneDominatedBounded(
   return frontier;
 }
 
-function routeKey(requirement: RouteRequirement): string {
-  return `${requirement.route.method} ${requirement.route.template}`;
-}
-
 function compareOptionalLevels(
   left: PermissionLevel | undefined,
   right: PermissionLevel | undefined,
@@ -200,7 +243,7 @@ function compareAssignments(
   left: PermissionAssignment,
   right: PermissionAssignment,
 ): number {
-  const writeDifference = countWrites(left) - countWrites(right);
+  const writeDifference = countElevated(left) - countElevated(right);
   if (writeDifference !== 0) {
     return writeDifference;
   }
@@ -219,20 +262,20 @@ function compareAssignments(
   return compareAscii(assignmentKey(left), assignmentKey(right));
 }
 
-function countWrites(assignment: PermissionAssignment): number {
-  return Object.values(assignment).filter((level) => level === "write").length;
+function countElevated(assignment: PermissionAssignment): number {
+  return Object.values(assignment).filter((level) => level !== "read").length;
 }
 
 function accessWeight(assignment: PermissionAssignment): number {
   return Object.values(assignment).reduce(
-    (total, level) => total + (level === "write" ? 4 : 1),
+    (total, level) => total + ACCESS_WEIGHT[level],
     0,
   );
 }
 
 function totalPrivilege(assignment: PermissionAssignment): number {
   return Object.values(assignment).reduce(
-    (total, level) => total + (level === "write" ? 2 : 1),
+    (total, level) => total + LEVEL_RANK[level],
     0,
   );
 }

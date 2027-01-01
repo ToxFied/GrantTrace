@@ -5,24 +5,28 @@ import {
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
-import {
-  loadObservations,
-  writeObservations,
-} from "../contract/observation-file.js";
+import { writeObservations } from "../contract/observation-file.js";
 import type { Observation } from "../contract/observation.js";
 import { ScenarioNameSchema } from "../permissions/schema.js";
-import { renderInstrumentationError } from "../reporting/terminal.js";
+import { loadSession } from "../recorder/session.js";
+import { readSkippedHost } from "../recorder/skipped-hosts.js";
+import {
+  renderInstrumentationError,
+  section,
+  skippedHostLines,
+} from "../reporting/terminal.js";
+import { parseApiUrl } from "../runtime/api-url.js";
 import { injectRuntimePreload } from "../runtime/injection.js";
 import type { CliContext } from "./context.js";
 import { writeLine } from "./context.js";
 import { ExitCode, type ExitCodeValue } from "./exit-codes.js";
 import { runCheck } from "./check.js";
+import { NODE_IS_SUPPORTED, NODE_REQUIREMENT } from "./node-support.js";
 import {
   ensureStateIsIgnored,
   initializeProjectState,
 } from "./init.js";
 import { parseScenarioCommand } from "./scenario-command.js";
-import { formatDuration } from "./duration.js";
 import { runManagedChild } from "../security/managed-child.js";
 import {
   acquireLocalOperationLock,
@@ -43,32 +47,35 @@ export async function runRecord(
         "Record one named test scenario",
         "",
         "Usage",
-        "  granttrace record <name> [--timeout 15m] -- <command> [args...]",
-        "  granttrace record --scenario <name> ...  (legacy)",
+        "  granttrace record <name> [options] -- <command> [args...]",
         "",
-        "GrantTrace prepares local state, automatically observes standard Node",
-        "GitHub REST traffic, and presents the resulting contract for review.",
-        "In an interactive terminal, confirm with y to accept it.",
+        "Runs the command, watches its requests to GitHub and shows what changed",
+        "against the accepted contract. In a terminal it asks before accepting.",
         "",
-        "The command runs directly without a shell. Output is streamed;",
-        "request and response bodies are never retained by GrantTrace.",
+        "Options",
+        "  --api-url <url>  Also record a server that stands in for api.github.com,",
+        "                   such as http://localhost:3000. On localhost, leave the",
+        "                   port out to match any port.",
+        "  --no-review      Only save the recording. Run granttrace check later.",
+        "  --show-unknown   Print the path of each request that matches no GitHub route.",
+        "  --timeout <time> Stop the command after this long, 15m by default.",
         "",
-        "Use --no-review only when a later granttrace check is guaranteed.",
+        "The command runs without a shell. URLs, headers and bodies are never saved.",
         "",
       ].join("\n"),
     );
     return ExitCode.success;
   }
-  const reviewOptions = parseReviewOptions(args);
-  if (reviewOptions === null) {
+  const recordOptions = parseRecordOptions(args);
+  if (recordOptions === null) {
     writeLine(
       context.stderr,
-      "GrantTrace record usage error: provide --no-review at most once before --.",
+      "GrantTrace record usage error: --api-url needs an http or https URL, such as http://localhost:3000.",
     );
     return ExitCode.usage;
   }
   const parsedResult = parseScenarioCommand(
-    reviewOptions.args,
+    recordOptions.args,
     60 * 60 * 1_000,
   );
   if (!parsedResult.success) {
@@ -95,6 +102,14 @@ export async function runRecord(
       "GrantTrace record failed: scenario names must use lowercase letters, numbers, hyphens, or underscores.",
     );
     return ExitCode.usage;
+  }
+
+  if (!NODE_IS_SUPPORTED) {
+    writeLine(
+      context.stderr,
+      `GrantTrace record failed\n\n${NODE_REQUIREMENT}.\n`,
+    );
+    return ExitCode.instrumentation;
   }
 
   let state = await inspectLocalState(context.cwd);
@@ -150,17 +165,6 @@ export async function runRecord(
     return ExitCode.analysisFailure;
   }
 
-  if (initialized) {
-    writeLine(
-      context.stdout,
-      [
-        "GrantTrace initialized",
-        "  Local state  .granttrace/ (private, ignored)",
-        "",
-      ].join("\n"),
-    );
-  }
-
   const stateDirectory = join(context.cwd, ".granttrace");
   let sessionsDirectory: string;
   try {
@@ -206,13 +210,16 @@ export async function runRecord(
       context.environment,
       scenario,
       sessionDirectory,
+      recordOptions,
     );
     writeLine(
       context.stdout,
       [
-        "GrantTrace recording started",
-        `  Scenario  ${scenario}`,
-        `  Timeout   ${formatDuration(parsed.timeoutMs)}`,
+        `GrantTrace recording ${scenario}`,
+        ...(initialized
+          ? ["  Created .granttrace/, private and ignored by Git"]
+          : []),
+        "",
         "",
       ].join("\n"),
     );
@@ -223,6 +230,11 @@ export async function runRecord(
       environment: childEnvironment,
       timeoutMs: parsed.timeoutMs,
     });
+
+    const skippedHost =
+      recordOptions.apiUrl === null
+        ? await readSkippedHost(sessionDirectory)
+        : null;
 
     if (result.processTreeCleanupFailed) {
       resultCode = ExitCode.analysisFailure;
@@ -278,74 +290,60 @@ export async function runRecord(
           "",
         ].join("\n"),
       };
+    } else if (result.exitCode !== 0) {
+      resultCode =
+        result.signal === null ? ExitCode.testFailure : ExitCode.interrupted;
+      output = {
+        destination: "stderr",
+        message: [
+          "GrantTrace record failed",
+          "",
+          result.signal === null
+            ? `The command exited with code ${result.exitCode}, so nothing was saved.`
+            : `The command was stopped by ${result.signal}, so nothing was saved.`,
+          "",
+        ].join("\n"),
+      };
     } else {
       const markerPath = join(sessionDirectory, "plugin-loaded");
       if (!(await pathExists(markerPath))) {
         resultCode = ExitCode.instrumentation;
         output = {
           destination: "stderr",
-          message: renderInstrumentationError(),
-        };
-      } else if (result.exitCode !== 0) {
-        resultCode =
-          result.signal === null ? ExitCode.testFailure : ExitCode.interrupted;
-        output = {
-          destination: "stderr",
-          message: [
-          "GrantTrace record failed",
-          "",
-          result.signal === null
-            ? "The instrumented test process failed."
-            : "The instrumented test process was interrupted.",
-          "",
-          "No contract decision was made.",
-          "",
-        ].join("\n"),
+          message: renderInstrumentationError(skippedHost),
         };
       } else {
-        const observationsPath = join(sessionDirectory, "observations.ndjson");
-        if (!(await pathExists(observationsPath))) {
+        const observations = await loadSession(sessionDirectory);
+        if (
+          observations.length === 0 ||
+          observations.some(
+            (observation) => observation.scenario !== scenario,
+          )
+        ) {
           resultCode = ExitCode.instrumentation;
           output = {
             destination: "stderr",
-            message: renderInstrumentationError(),
+            message: renderInstrumentationError(skippedHost),
           };
         } else {
-          const observations = await loadObservations(observationsPath);
-          if (
-            observations.length === 0 ||
-            observations.some(
-              (observation) => observation.scenario !== scenario,
-            )
-          ) {
-            resultCode = ExitCode.instrumentation;
-            output = {
-              destination: "stderr",
-              message: renderInstrumentationError(),
-            };
-          } else {
-            pendingObservations = observations;
-            resultCode = ExitCode.success;
-            output = {
-              destination: "stdout",
-              message: [
-                "GrantTrace record complete",
-                "",
-                `Scenario  ${scenario}`,
-                `Observed  ${observations.length} GitHub REST operation${
-                  observations.length === 1 ? "" : "s"
-                }`,
-                "",
-                ...(reviewOptions.review
-                  ? ["Reviewing the permission contract now.", ""]
-                  : ["Next", "  granttrace check", ""]),
-                "Coverage",
-                "  This recording covers only REST operations exercised by this scenario.",
-                "  Recording the same scenario name again replaces its prior recording.",
-                "",
-              ].join("\n"),
-            };
-          }
+          pendingObservations = observations;
+          resultCode = ExitCode.success;
+          output = {
+            destination: "stdout",
+            message: [
+              "GrantTrace record complete",
+              `  ${observations.length} GitHub request${
+                observations.length === 1 ? "" : "s"
+              }`,
+              "",
+              ...(skippedHost === null
+                ? []
+                : [...section("Not recorded", skippedHostLines(skippedHost)), ""]),
+              ...(recordOptions.review
+                ? [""]
+                : ["Next", "  granttrace check", ""]),
+            ].join("\n"),
+          };
         }
       }
     }
@@ -411,7 +409,7 @@ export async function runRecord(
   if (output !== null) {
     writeLine(context[output.destination], output.message);
   }
-  if (resultCode !== ExitCode.success || !reviewOptions.review) {
+  if (resultCode !== ExitCode.success || !recordOptions.review) {
     return resultCode;
   }
 
@@ -423,6 +421,7 @@ export async function runRecord(
     return ExitCode.contractChanged;
   }
 
+  writeLine(context.stdout, "");
   let accepted: boolean;
   try {
     accepted = await context.confirm(
@@ -446,15 +445,24 @@ function createChildEnvironment(
   environment: NodeJS.ProcessEnv,
   scenario: string,
   sessionDirectory: string,
+  { apiUrl, showUnknown }: RecordOptions,
 ): NodeJS.ProcessEnv {
   const childEnvironment = { ...environment };
   delete childEnvironment["GRANTTRACE_RECORDING"];
   delete childEnvironment["GRANTTRACE_SCENARIO"];
   delete childEnvironment["GRANTTRACE_SESSION_DIR"];
+  delete childEnvironment["GRANTTRACE_API_URL"];
+  delete childEnvironment["GRANTTRACE_SHOW_UNKNOWN"];
 
   childEnvironment["GRANTTRACE_RECORDING"] = "1";
   childEnvironment["GRANTTRACE_SCENARIO"] = scenario;
   childEnvironment["GRANTTRACE_SESSION_DIR"] = resolve(sessionDirectory);
+  if (apiUrl !== null) {
+    childEnvironment["GRANTTRACE_API_URL"] = apiUrl;
+  }
+  if (showUnknown) {
+    childEnvironment["GRANTTRACE_SHOW_UNKNOWN"] = "1";
+  }
   return injectRuntimePreload(childEnvironment);
 }
 
@@ -467,23 +475,36 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
-function parseReviewOptions(
-  args: string[],
-): { args: string[]; review: boolean } | null {
+type RecordOptions = {
+  args: string[];
+  apiUrl: string | null;
+  review: boolean;
+  showUnknown: boolean;
+};
+
+/** Takes the options only `record` has, and leaves the rest for the parser. */
+function parseRecordOptions(args: string[]): RecordOptions | null {
   const separator = args.indexOf("--");
-  if (separator < 0) {
-    return { args, review: true };
+  const end = separator < 0 ? args.length : separator;
+  const remaining: string[] = [];
+  let apiUrl: string | null = null;
+  let review = true;
+  let showUnknown = false;
+  for (let index = 0; index < end; index += 1) {
+    const argument = args[index] ?? "";
+    if (argument === "--no-review" && review) {
+      review = false;
+    } else if (argument === "--show-unknown" && !showUnknown) {
+      showUnknown = true;
+    } else if (argument === "--api-url" && apiUrl === null) {
+      index += 1;
+      apiUrl = parseApiUrl(index < end ? (args[index] ?? "") : "");
+      if (apiUrl === null) {
+        return null;
+      }
+    } else {
+      remaining.push(argument);
+    }
   }
-  const options = args.slice(0, separator);
-  const reviewFlags = options.filter((argument) => argument === "--no-review");
-  if (reviewFlags.length > 1) {
-    return null;
-  }
-  return {
-    args: [
-      ...options.filter((argument) => argument !== "--no-review"),
-      ...args.slice(separator),
-    ],
-    review: reviewFlags.length === 0,
-  };
+  return { args: [...remaining, ...args.slice(end)], apiUrl, review, showUnknown };
 }

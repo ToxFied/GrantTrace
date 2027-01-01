@@ -380,10 +380,7 @@ describe("schema-v3 multi-scenario contracts and released-schema migration", () 
     const code = await runCheck([], output.context);
 
     expect(code).toBe(6);
-    expect(output.stderr()).toContain("Schema migration required");
-    expect(output.stderr()).toContain(
-      "v1 -> v3 adds exact route-to-scenario attribution",
-    );
+    expect(output.stderr()).toContain("~ schema v1 -> v3");
     expect(JSON.parse(await readFile(lockPath, "utf8"))).toMatchObject({
       schemaVersion: 1,
     });

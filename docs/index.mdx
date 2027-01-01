@@ -1,74 +1,48 @@
 ---
 title: Overview
-description: See which GitHub App permissions each tested behavior actually uses.
+description: Find out which permissions your GitHub App really uses, from the tests you already have.
 ---
 
-GitHub shows what your app is allowed to access. GrantTrace records which
-permissions each tested behavior actually exercises, then saves that evidence
-in a reviewable `granttrace.lock.json` file.
+GitHub's settings page lists what an App may do. GrantTrace shows what its code
+uses.
 
-<Callout type="info" title="Guarantee boundary">
-  GrantTrace reports the permissions those scenarios demonstrably require. It
-  does not claim whole-application least privilege; untested paths, GraphQL,
-  clients outside the supported recording path, and behavior outside recorded
-  scenarios stay outside the result.
-</Callout>
-
-## Install the public beta
+It runs your test command, watches the requests it sends to GitHub, looks up what
+each one needs, and saves the smallest set of permissions that covers them all.
+When a pull request needs more, CI fails and names the route responsible.
 
 ```bash title="Terminal"
 npm install --save-dev granttrace@beta
+npx granttrace record triage -- npm test
 ```
 
-GrantTrace is available on
-[npm](https://www.npmjs.com/package/granttrace). pnpm users can run
-`pnpm add --save-dev granttrace@beta` instead.
+<DocsImage className="w-full max-w-[44rem]" src="/cli/02-check.png" alt="granttrace check reports that contents went from read to write because of PUT /repos/{owner}/{repo}/contents/{path}" />
 
-## Workflow
+To get a feel for it without installing anything, paste some code into the
+[playground](https://toxfied.github.io/GrantTrace/).
 
-```text
-install once → run a scenario through GrantTrace → review its permission diff
-→ commit granttrace.lock.json → check it in CI → optionally prove live
-```
-
-## Start
+A contract covers the requests your tests make. Code that no test runs is not in
+it, so GrantTrace never claims that an App as a whole has the least access it
+could.
 
 <Cards>
   <Card
     title="Quickstart"
-    description="Install GrantTrace, wrap one real test, and commit the permission receipt. Starts from zero."
+    description="Record one test and commit the result."
     href="/docs/getting-started"
   />
   <Card
-    title="Custom transports"
-    description="Use explicit instrumentation only when automatic recording cannot observe your client."
-    href="/docs/instrument-octokit"
-  />
-  <Card
     title="How it works"
-    description="Understand scenarios, evidence, solving, and the claim boundary."
+    description="From a request in a test to a line in a lockfile."
     href="/docs/how-it-works"
   />
   <Card
-    title="Engineering case study"
-    description="Explore the architecture, security decisions, and deliberate tradeoffs."
-    href="/docs/case-study"
-  />
-  <Card
-    title="Measured assurance"
-    description="Reproduce oracle checks, coverage floors, and bounded local benchmarks."
-    href="/docs/assurance"
-  />
-  <Card
-    title="CLI"
-    description="Find commands, flags, timeouts, and exit codes."
+    title="Commands"
+    description="Every command, flag and exit code."
     href="/docs/cli-reference"
   />
+  <Card
+    title="How it was built"
+    description="The decisions, and the bugs that changed them."
+    href="/docs/case-study"
+  />
 </Cards>
-
-## See a complete consumer
-
-The
-[triage-bot example](https://github.com/ToxFied/GrantTrace/tree/main/examples/triage-bot)
-contains application code, a test, a hermetic scenario, expected review
-output, and the resulting committed contract.

@@ -1,31 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { postTriageComment, type GitHubRequest } from "./src/triage.js";
+import { Octokit } from "@octokit/core";
 
-test("posts a stable triage comment to the selected issue", async () => {
-  const request: GitHubRequest = async <Result>(
-    route: string,
-    parameters: Record<string, unknown>,
-  ) => {
-    assert.equal(
-      route,
-      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
-    );
-    assert.deepEqual(parameters, {
-      owner: "example-owner",
-      repo: "example-repository",
-      issue_number: 42,
-      body: "Thanks for the report. A maintainer has added it to the triage queue.",
-    });
-    return { id: 734 } as Result;
-  };
+import { triage } from "./src/triage.js";
 
-  const commentId = await postTriageComment(request, {
-    owner: "example-owner",
-    repository: "example-repository",
-    issueNumber: 42,
-  });
+const config = JSON.stringify({ crash: "bug", support: "enhancement" });
 
-  assert.equal(commentId, 734);
+// An ordinary test double. Nothing here knows about GrantTrace.
+const octokit = new Octokit({
+  request: {
+    fetch: async (url: string) =>
+      Response.json(
+        url.includes("/contents/")
+          ? { type: "file", content: Buffer.from(config).toString("base64") }
+          : {},
+      ),
+  },
+});
+const issue = { owner: "acme", repo: "api", number: 42 };
+
+test("labels an issue by a word in its title", async () => {
+  assert.equal(await triage(octokit, { ...issue, title: "Crash on start" }), "bug");
+});
+
+test("falls back to needs-triage", async () => {
+  assert.equal(await triage(octokit, { ...issue, title: "Hello" }), "needs-triage");
 });

@@ -6,7 +6,7 @@ export const PermissionNameSchema = z
   .max(64)
   .regex(/^[a-z][a-z0-9_]*$/u);
 
-export const PermissionLevelSchema = z.enum(["read", "write"]);
+export const PermissionLevelSchema = z.enum(["read", "write", "admin"]);
 
 export const PermissionAssignmentSchema = z.record(
   PermissionNameSchema,

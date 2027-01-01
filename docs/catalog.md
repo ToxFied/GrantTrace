@@ -1,141 +1,73 @@
 ---
-title: REST coverage
-description: See the 49 pinned GitHub REST routes GrantTrace can resolve.
+title: Permission catalog
+description: Where GrantTrace's permission data comes from and how it is kept correct.
 ---
 
-GrantTrace ships a curated offline catalog of **49** GitHub REST route
-templates for API version `2026-03-10`, reviewed against official GitHub
-documentation on 2026-07-23.
+The catalog ships inside the package, so nothing is fetched at run time. It
+holds **1,307** REST routes and **78** webhook events, and it is generated from
+[`github/docs`](https://github.com/github/docs) at a pinned commit. That
+repository has the structured data behind GitHub's own reference pages.
 
-Every entry records canonical permission DNF and an official GitHub
-documentation URL. The catalog is sorted and hashed; its source, version, and
-SHA-256 identity are embedded in every contract. Runtime evidence must agree
-with the catalog when both exist.
+To ask it something, no setup is needed:
 
-The catalog is intentionally not generated from
-`@octokit/app-permissions`. That package's flattened schema cannot preserve
-GitHub's AND/OR alternatives and its published data is stale.
-
-## Included routes
-
-| Area | Count | Routes | Requirement |
-| --- | ---: | --- | --- |
-| Repository metadata | 5 | `GET /repos/{owner}/{repo}`; contributors; languages; tags; topics | `metadata:read` |
-| Issues and comments | 9 | list/create/get issues; repository, item, and per-issue comment reads; update/delete/create comment | `issues:read/write`; comment routes allow `issues` **or** `pull_requests` |
-| Pull requests and reviews | 9 | list/create/update pull requests; list/create review comments; list/create/get/submit reviews | `pull_requests:read/write` |
-| Repository contents | 6 | contents; README; list/get commits; tree; branches | `contents:read` |
-| Actions and workflows | 6 | list/get workflows; dispatch; list/get/rerun workflow runs | `actions:read/write` |
-| Checks and statuses | 8 | create/get/update check runs; get check suite; list check runs; combined/list/create statuses | `checks:read/write` or `statuses:read/write` |
-| Releases | 6 | list/latest/by-tag/get; list assets; delete release | `contents:read/write` |
-
-The exact canonical templates are:
-
-```text
-GET    /repos/{owner}/{repo}
-GET    /repos/{owner}/{repo}/contributors
-GET    /repos/{owner}/{repo}/languages
-GET    /repos/{owner}/{repo}/tags
-GET    /repos/{owner}/{repo}/topics
-
-GET    /repos/{owner}/{repo}/issues
-POST   /repos/{owner}/{repo}/issues
-GET    /repos/{owner}/{repo}/issues/{issue_number}
-GET    /repos/{owner}/{repo}/issues/comments
-GET    /repos/{owner}/{repo}/issues/comments/{comment_id}
-PATCH  /repos/{owner}/{repo}/issues/comments/{comment_id}
-DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}
-GET    /repos/{owner}/{repo}/issues/{issue_number}/comments
-POST   /repos/{owner}/{repo}/issues/{issue_number}/comments
-
-GET    /repos/{owner}/{repo}/pulls
-POST   /repos/{owner}/{repo}/pulls
-PATCH  /repos/{owner}/{repo}/pulls/{pull_number}
-GET    /repos/{owner}/{repo}/pulls/comments
-POST   /repos/{owner}/{repo}/pulls/{pull_number}/comments
-GET    /repos/{owner}/{repo}/pulls/{pull_number}/reviews
-POST   /repos/{owner}/{repo}/pulls/{pull_number}/reviews
-GET    /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}
-POST   /repos/{owner}/{repo}/pulls/{pull_number}/reviews/{review_id}/events
-
-GET    /repos/{owner}/{repo}/contents/{path}
-GET    /repos/{owner}/{repo}/readme
-GET    /repos/{owner}/{repo}/commits
-GET    /repos/{owner}/{repo}/commits/{ref}
-GET    /repos/{owner}/{repo}/git/trees/{tree_sha}
-GET    /repos/{owner}/{repo}/branches
-
-GET    /repos/{owner}/{repo}/actions/workflows
-GET    /repos/{owner}/{repo}/actions/workflows/{workflow_id}
-POST   /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches
-GET    /repos/{owner}/{repo}/actions/runs
-GET    /repos/{owner}/{repo}/actions/runs/{run_id}
-POST   /repos/{owner}/{repo}/actions/runs/{run_id}/rerun
-
-POST   /repos/{owner}/{repo}/check-runs
-GET    /repos/{owner}/{repo}/check-runs/{check_run_id}
-PATCH  /repos/{owner}/{repo}/check-runs/{check_run_id}
-GET    /repos/{owner}/{repo}/check-suites/{check_suite_id}
-GET    /repos/{owner}/{repo}/commits/{ref}/check-runs
-GET    /repos/{owner}/{repo}/commits/{ref}/status
-GET    /repos/{owner}/{repo}/commits/{ref}/statuses
-POST   /repos/{owner}/{repo}/statuses/{sha}
-
-GET    /repos/{owner}/{repo}/releases
-GET    /repos/{owner}/{repo}/releases/latest
-GET    /repos/{owner}/{repo}/releases/tags/{tag}
-GET    /repos/{owner}/{repo}/releases/{release_id}
-GET    /repos/{owner}/{repo}/releases/{release_id}/assets
-DELETE /repos/{owner}/{repo}/releases/{release_id}
+```bash
+npx granttrace explain PUT /repos/acme/api/contents/README.md
+npx granttrace explain checks.create
+npx granttrace explain merge_group
 ```
 
-## Conditional exclusions
+## What an entry holds
 
-GitHub's permission reference sometimes states that an endpoint may require
-additional permissions depending on request fields, repository settings, or
-resource state without documenting an unambiguous boolean relationship.
-GrantTrace excludes those routes until official evidence supports an exact
-AND/OR model.
+| Field | Example |
+| --- | --- |
+| Route | `POST /repos/{owner}/{repo}/issues/{issue_number}/comments` |
+| Permissions | `issues: write` or `pull_requests: write` |
+| Credential | installation token, user token, the App's JWT, or its client secret |
+| Octokit method | `issues.createComment` |
+| Documentation | the matching section on docs.github.com |
 
-The current catalog deliberately excludes these otherwise common routes:
+The catalog's source, version and SHA-256 checksum are written into every
+contract, so a contract always says which data it was checked against.
 
-```text
-PUT   /repos/{owner}/{repo}/contents/{path}
-DELETE /repos/{owner}/{repo}/contents/{path}
-POST  /repos/{owner}/{repo}/releases
-PATCH /repos/{owner}/{repo}/releases/{release_id}
+## Cases that need care
+
+**Alternatives.** 70 routes accept one of several permissions. The catalog keeps
+them as alternatives, because a flat list would ask for all of them.
+
+**Permissions only some requests need.** Writing a file needs `contents: write`.
+Writing one under `.github/workflows` also needs `workflows: write`. The route
+alone doesn't show which it was, so GrantTrace asks for `contents: write` and
+lists `workflows: write` under "Needed by some requests only". Six routes work
+this way.
+
+**No published permissions.** GitHub documents no permissions for 116 routes.
+An App can't call 86 of them at all. A recorded request to one of these
+is reported as unknown. GrantTrace never reads missing data as "needs nothing".
+
+**No permission needed.** 129 routes work without any, such as `GET /rate_limit`,
+or the ones an App calls with its own JWT or client secret.
+
+## API versions
+
+The data matches GitHub's reference for `2026-03-10`. The generator also
+compares it with `2022-11-28`, and requests sent with either version, or with no
+version header, are accepted. Any other version is reported as unknown.
+
+## Updating it
+
+```bash
+pnpm catalog:generate                 # latest github/docs commit
+pnpm catalog:generate --commit <sha>  # an exact one
 ```
 
-GitHub documents ordinary `contents:write` access plus conditional
-`workflows:write` when the operation affects `.github/workflows`. A
-route-only DNF would collapse that request-dependent condition and overstate
-what `contents:write` alone proves, so GrantTrace fails these routes closed.
+The script rewrites `src/evidence/github-rest.generated.ts` and records the
+commit it used. Review the diff like any other permission change. It stops on
+prose or shapes it doesn't recognize, so new wording in GitHub's docs can't
+slip through as a guess.
 
-Other exclusions include:
+Before the catalog was generated, it was 49 routes reviewed by hand. Those
+entries are still in the repository as a test fixture, and the generated data
+must agree with every one of them.
 
-- endpoints requiring unsupported `admin` access;
-- GraphQL and non-REST protocols;
-- account, organization, enterprise, and installation-management operations;
-- routes whose canonical template has not been independently reviewed;
-- mutating routes without a validated reversible test strategy; and
-- aliases or concrete URL forms that cannot be matched without retaining
-  identity-bearing data.
-
-An excluded route fails closed as unresolved. Runtime header evidence alone
-does not permit an unknown template, because the safe persistence boundary
-requires exact catalog recognition.
-
-## Review workflow
-
-Catalog changes should:
-
-1. use the official endpoint page for API version `2026-03-10`;
-2. preserve every documented AND/OR alternative exactly;
-3. exclude conditional ambiguity rather than guess;
-4. add the canonical method/template and documentation URL;
-5. run `pnpm catalog:review`;
-6. add focused evidence, solver, checksum, and contract tests;
-7. reproduce the accepted contract twice and compare hashes; and
-8. review the resulting catalog identity change like a permission change.
-
-The source entry list is
-[`src/evidence/catalog.ts`](https://github.com/ToxFied/GrantTrace/blob/main/src/evidence/catalog.ts).
+`@octokit/app-permissions` is not used. It flattens alternatives, and its
+published data is out of date.

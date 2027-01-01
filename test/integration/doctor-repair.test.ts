@@ -107,6 +107,16 @@ describe("doctor stale operation lock repair", () => {
     await expect(access(lockPath())).resolves.toBeUndefined();
   });
 
+  it("has nothing to fix in a fresh clone", async () => {
+    await rm(join(workingDirectory, ".granttrace"), { recursive: true });
+
+    const doctor = await invoke(["doctor"]);
+    expect(doctor.code).toBe(0);
+    expect(doctor.stdout).toContain("INFO  Nothing is recorded here yet");
+    expect(doctor.stdout).toContain("granttrace record <name>");
+    expect(doctor.stdout).not.toContain("FAIL");
+  });
+
   function lockPath(): string {
     return join(workingDirectory, ".granttrace", "active-operation");
   }

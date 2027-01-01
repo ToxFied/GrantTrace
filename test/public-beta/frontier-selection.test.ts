@@ -66,7 +66,7 @@ describe("selectable permission frontier", () => {
     expect(
       await runCli(["frontier", "select", "2"], selected.context),
     ).toBe(0);
-    expect(selected.stdout()).toContain("selection updated");
+    expect(selected.stdout()).toContain("Permission set updated");
     const stored = await readContract(lockPath);
     expect(stored).toEqual({
       ...before,
@@ -92,10 +92,10 @@ describe("selectable permission frontier", () => {
 
     const reviewed = captureContext(directory);
     expect(await runCli(["check"], reviewed.context)).toBe(6);
-    expect(reviewed.stderr()).toContain("New permission");
-    expect(reviewed.stderr()).toContain("issues: read");
-    expect(reviewed.stderr()).toContain("No longer observed");
-    expect(reviewed.stderr()).toContain("pull_requests: write");
+    expect(reviewed.stderr()).toContain("+ issues: read");
+    expect(reviewed.stderr()).toContain(
+      "- pull_requests: write  no longer observed",
+    );
     expect(await readFile(lockPath, "utf8")).toBe(selectedBytes);
 
     expect(
@@ -113,7 +113,7 @@ describe("selectable permission frontier", () => {
     expect(
       await runCli(["frontier", "select", "3"], output.context),
     ).toBe(2);
-    expect(output.stderr()).toContain("choose a candidate from 1 to 2");
+    expect(output.stderr()).toContain("choose a number from 1 to 2");
     expect(await readFile(lockPath, "utf8")).toBe(before);
   });
 
@@ -144,7 +144,7 @@ describe("selectable permission frontier", () => {
 
       const listed = captureContext(directory, environment);
       expect(await runCli(["frontier", "list"], listed.context)).toBe(0);
-      expect(listed.stdout()).toContain("Permission frontier");
+      expect(listed.stdout()).toContain("Permission sets that cover the contract");
     },
   );
 
@@ -164,7 +164,7 @@ describe("selectable permission frontier", () => {
     expect(output.stdout()).toBe("");
     expect(output.stderr()).toContain("frontier cleanup failed");
     expect(output.stderr()).toContain("may have completed");
-    expect(output.stderr()).not.toContain("selection updated");
+    expect(output.stderr()).not.toContain("Permission set updated");
     expect((await readContract(lockPath)).selectedPermissions).toEqual({
       pull_requests: "write",
     });
@@ -188,7 +188,7 @@ describe("selectable permission frontier", () => {
 
     const listed = captureContext(directory);
     expect(await runCli(["frontier", "list"], listed.context)).toBe(0);
-    expect(listed.stdout()).toContain("Permission frontier");
+    expect(listed.stdout()).toContain("Permission sets that cover the contract");
   });
 
   it("does not silently replace a conflicting manual keep", async () => {
@@ -208,7 +208,7 @@ describe("selectable permission frontier", () => {
     expect(
       await runCli(["frontier", "select", "2"], output.context),
     ).toBe(2);
-    expect(output.stderr()).toContain("duplicates access");
+    expect(output.stderr()).toContain("already includes access");
     expect(output.stderr()).toContain("pull_requests");
     expect(await readFile(lockPath, "utf8")).toBe(before);
   });

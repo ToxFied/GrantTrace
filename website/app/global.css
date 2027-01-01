@@ -31,8 +31,8 @@
 }
 
 .dark {
-  --color-fd-background: hsl(0 0% 3%);
-  --color-fd-foreground: hsl(0 0% 96%);
+  --color-fd-background: #000;
+  --color-fd-foreground: #fff;
   --color-fd-primary: hsl(0 0% 96%);
   --color-fd-primary-foreground: hsl(0 0% 3%);
   --color-fd-border: hsl(0 0% 100% / 14%);

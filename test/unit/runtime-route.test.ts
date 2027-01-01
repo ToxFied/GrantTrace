@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import type { CatalogEntry } from "../../src/evidence/catalog.js";
+import {
+  GITHUB_REST_CATALOG_ENTRIES,
+  type CatalogEntry,
+} from "../../src/evidence/catalog.js";
+import { parseApiUrl } from "../../src/runtime/api-url.js";
 import { resolveRuntimeRoute } from "../../src/runtime/route.js";
 
 describe("runtime GitHub REST route resolution", () => {
@@ -37,74 +41,79 @@ describe("runtime GitHub REST route resolution", () => {
     });
   });
 
-  it("fails closed for multi-segment refs without retaining their values", () => {
-    const result = resolveRuntimeRoute(
-      "GET",
-      "https://api.github.com/repos/private-owner/private-repo/git/ref/heads/private-branch",
-    );
-
-    expect(result).toEqual({
-      kind: "unresolved",
-      method: "GET",
-      reason: "unresolved_route",
-    });
-    expect(JSON.stringify(result)).not.toContain("private");
-  });
-
-  it("fails closed for request-dependent content writes", () => {
+  it.each([
+    ["GET", "commits/main/check-runs", "commits/{ref}/check-runs"],
+    ["GET", "commits/main/status", "commits/{ref}/status"],
+    ["GET", "commits/heads/main/status", "commits/{ref}/status"],
+    ["GET", "commits/heads%2Fmain/statuses", "commits/{ref}/statuses"],
+    ["GET", "commits/abc123/pulls", "commits/{commit_sha}/pulls"],
+    ["GET", "commits/feature/x", "commits/{ref}"],
+    ["GET", "git/ref/heads/feature/x", "git/ref/{ref}"],
+    ["GET", "git/ref/heads%2Ffeature%2Fx", "git/ref/{ref}"],
+    ["GET", "branches/release/1.x/protection", "branches/{branch}/protection"],
+    ["GET", "compare/main...feature/x", "compare/{basehead}"],
+    ["DELETE", "issues/1/labels/area%2Fdocs", "issues/{issue_number}/labels/{name}"],
+    ["DELETE", "issues/1/labels/100%25", "issues/{issue_number}/labels/{name}"],
+    ["GET", "releases/tags/v1%2F2", "releases/tags/{tag}"],
+    ["PUT", "contents/.github/workflows/ci.yml", "contents/{path}"],
+    ["GET", "contents/src/graphql", "contents/{path}"],
+    ["GET", "contents", "contents/{path}"],
+    ["GET", "contents/", "contents/{path}"],
+  ])("resolves %s %s", (method, path, template) => {
     expect(
-      resolveRuntimeRoute(
-        "PUT",
-        "https://api.github.com/repos/owner/repo/contents/src/index.ts",
-      ),
+      resolveRuntimeRoute(method, `https://api.github.com/repos/o/r/${path}`),
     ).toEqual({
-      kind: "unresolved",
-      method: "PUT",
-      reason: "unresolved_route",
-    });
-    expect(
-      resolveRuntimeRoute(
-        "PUT",
-        "https://api.github.com/repos/owner/repo/contents/.github/workflows/ci.yml",
-      ),
-    ).toEqual({
-      kind: "unresolved",
-      method: "PUT",
-      reason: "unresolved_route",
-    });
-    expect(
-      resolveRuntimeRoute(
-        "PUT",
-        "https://api.github.com/repos/owner/repo/contents/.github%2Fworkflows%2Fci.yml",
-      ),
-    ).toEqual({
-      kind: "unresolved",
-      method: "PUT",
-      reason: "unresolved_route",
-    });
-    expect(
-      resolveRuntimeRoute(
-        "PUT",
-        "https://api.github.com/repos/owner/repo/contents/.github%252Fworkflows%252Fci.yml",
-      ),
-    ).toEqual({
-      kind: "unresolved",
-      method: "PUT",
-      reason: "unresolved_route",
+      kind: "resolved",
+      route: { method, template: `/repos/{owner}/{repo}/${template}` },
     });
   });
 
-  it("fails closed for Octokit's encoded multi-segment refs", () => {
+  it.each([
+    ["repositories/1300192/issues?page=2", "/repos/{owner}/{repo}/issues"],
+    ["organizations/9919/members?page=2", "/orgs/{org}/members"],
+    [
+      "organizations/9919/team/7/members?page=2",
+      "/orgs/{org}/teams/{team_slug}/members",
+    ],
+    ["user/583231/repos?page=2", "/users/{username}/repos"],
+  ])("maps the pagination alias /%s", (path, template) => {
+    expect(
+      resolveRuntimeRoute("GET", `https://api.github.com/${path}`),
+    ).toEqual({ kind: "resolved", route: { method: "GET", template } });
+  });
+
+  it("treats HEAD as the GET route it mirrors", () => {
+    expect(
+      resolveRuntimeRoute("HEAD", "https://api.github.com/repos/o/r/issues"),
+    ).toEqual({
+      kind: "resolved",
+      route: { method: "GET", template: "/repos/{owner}/{repo}/issues" },
+    });
+  });
+
+  it("recognizes the upload host", () => {
     expect(
       resolveRuntimeRoute(
-        "GET",
-        "https://api.github.com/repos/owner/repo/git/ref/heads%2Ffeature%2Fx",
+        "POST",
+        "https://uploads.github.com/repos/o/r/releases/1/assets?name=a.zip",
       ),
     ).toEqual({
-      kind: "unresolved",
-      method: "GET",
-      reason: "unresolved_route",
+      kind: "resolved",
+      route: {
+        method: "POST",
+        template: "/repos/{owner}/{repo}/releases/{release_id}/assets",
+      },
     });
+  });
+
+  it("round-trips every documented route", () => {
+    for (const { method, template } of GITHUB_REST_CATALOG_ENTRIES) {
+      const path = template.replaceAll(/\{[^}]+\}/gu, "1");
+      expect(
+        resolveRuntimeRoute(method, `https://api.github.com${path}`),
+        `${method} ${path}`,
+      ).toEqual({ kind: "resolved", route: { method, template } });
+    }
   });
 
   it("prefers a literal endpoint over an equally shaped placeholder", () => {
@@ -132,7 +141,7 @@ describe("runtime GitHub REST route resolution", () => {
       resolveRuntimeRoute(
         "GET",
         "https://api.github.com/repos/private/private/things/42",
-        entries,
+        { entries },
       ),
     ).toEqual({
       kind: "unresolved",
@@ -151,13 +160,50 @@ describe("runtime GitHub REST route resolution", () => {
     expect(
       resolveRuntimeRoute(
         "GET",
-        "https://api.github.com/user/private-identity",
+        "https://api.github.com/repos/private/identity/nope",
       ),
     ).toEqual({
       kind: "unresolved",
       method: "GET",
       reason: "unresolved_route",
     });
+  });
+
+  it.each([
+    ["https://api.github.local", "https://api.github.local/repos/o/r/issues"],
+    ["https://ghe.test/api/v3", "https://ghe.test/api/v3/repos/o/r/issues"],
+    ["http://localhost:3000/", "http://localhost:3000/repos/o/r/issues"],
+    ["http://127.0.0.1", "http://127.0.0.1:49152/repos/o/r/issues"],
+    ["http://[::1]", "http://[::1]:49152/repos/o/r/issues"],
+  ])("counts a server named with --api-url %s", (input, url) => {
+    expect(
+      resolveRuntimeRoute("GET", url, { apiUrl: parseApiUrl(input) }),
+    ).toEqual({
+      kind: "resolved",
+      route: { method: "GET", template: "/repos/{owner}/{repo}/issues" },
+    });
+  });
+
+  it.each([
+    ["https://api.github.local", "http://api.github.local/repos/o/r/issues"],
+    ["https://api.github.local", "https://api.github.local:8443/repos/o/r/issues"],
+    ["https://ghe.test/api/v3", "https://ghe.test/repos/o/r/issues"],
+    ["https://ghe.test/api/v3", "https://ghe.test/api/v30/repos/o/r/issues"],
+    ["http://localhost:3000", "http://localhost:3001/repos/o/r/issues"],
+  ])("ignores what --api-url %s does not cover", (input, url) => {
+    expect(
+      resolveRuntimeRoute("GET", url, { apiUrl: parseApiUrl(input) }),
+    ).toEqual({ kind: "ignored" });
+  });
+
+  it.each([
+    "localhost:3000",
+    "ftp://github.test",
+    "https://user:secret@github.test",
+    "https://github.test/?token=secret",
+    "",
+  ])("refuses %j as an --api-url", (input) => {
+    expect(parseApiUrl(input)).toBeNull();
   });
 
   it("classifies GitHub GraphQL without retaining the URL", () => {
@@ -168,7 +214,7 @@ describe("runtime GitHub REST route resolution", () => {
     expect(result).toEqual({
       kind: "unresolved",
       method: "POST",
-      reason: "unsupported_api",
+      reason: "graphql",
     });
     expect(JSON.stringify(result)).not.toContain("private");
   });

@@ -1,171 +1,93 @@
 ---
 title: Quickstart
-description: Install GrantTrace, record one GitHub behavior, and commit your first permission contract.
+description: Record one test, review the permissions it used, and commit the result.
 ---
 
-GrantTrace does one job: **it watches a repeatable GitHub behavior and records
-the permissions that behavior actually used.** Give it one command. It gives
-you a reviewable receipt.
-
-## Before you start
-
-- Node.js 22 or newer
-- a Node.js project with a `package.json` file
-- one test or script that makes your app perform a real GitHub action
-
-No test command yet? Stop here. GrantTrace watches behavior. It does not invent
-it. Give your app a repeatable test or script first, then come back.
+You need Node.js 22.15 or newer, and a test or script that makes your App call
+GitHub. Mocked responses are fine.
 
 <Steps>
 
 <Step>
 
-### Find the right folder
-
-Open a terminal in your app's folder. If you can see `package.json`, you're
-probably home.
-
-</Step>
-
-<Step>
-
-### Install GrantTrace
+### Install
 
 ```bash title="Terminal"
 npm install --save-dev granttrace@beta
 ```
 
-If your project uses pnpm:
-
-```bash title="Terminal"
-pnpm add --save-dev granttrace@beta
-```
+Or `pnpm add --save-dev granttrace@beta`. With pnpm, write `pnpm exec granttrace`
+wherever these pages say `npx granttrace`.
 
 </Step>
 
 <Step>
 
-### Record one real scenario
+### Record
 
 ```bash title="Terminal"
-npx granttrace record issue-triage -- npm test -- issue-triage
+npx granttrace record triage -- npm test
 ```
 
-That command has three useful pieces:
+`triage` is a name you choose. Everything after `--` is your own test command.
+You can record the whole suite under one name, or give each behavior its own, so
+that reviews say which behavior needs what.
 
-- `issue-triage` is a short name you make up for the behavior being tested.
-- The `--` is the fence. GrantTrace is on the left.
-- Your normal test command is on the right. Replace
-  `npm test -- issue-triage` with yours.
-
-GrantTrace runs the command, watches its GitHub REST requests, and prints what
-it saw. For pnpm projects, use `pnpm exec granttrace` and your normal pnpm test
-command instead.
-
-Here is the same flow in a real terminal. To keep each decision visible, the
-screenshots split recording, review, and acceptance into separate commands.
-The normal interactive `record` command can perform the review immediately.
-The images are generated from the repository's hermetic fixture, so they
-contain no credentials or live GitHub data.
-
-<DocsImage className="w-full rounded-xl border border-fd-border" src="/cli/01-record.png" alt="Terminal showing GrantTrace recording the issue-triage scenario" />
+<DocsImage className="w-full max-w-[44rem]" src="/cli/01-record.png" alt="granttrace record finds contents: read and issues: write, lists the routes behind each, and asks before accepting" />
 
 </Step>
 
 <Step>
 
-### Review and keep the receipt
+### Accept and commit
 
-By default, `record` prints the permission, route, evidence, and attribution
-diff, then asks whether you want to accept that exact change. Read it. If it
-matches the behavior you just ran, type **y**. The default answer is no. This
-is the one decision you should not autopilot.
+Read the list. If it matches what the test does, answer `y`. GrantTrace writes
+`granttrace.lock.json`, which belongs in Git.
 
-GrantTrace creates `granttrace.lock.json`. Commit it. That file is the useful
-bit: a reviewable record of the permissions this behavior used. The private
-scratch files in `.granttrace/` stay local; GrantTrace adds that directory to
-`.gitignore` for you.
+The raw recordings go to `.granttrace/`. That directory stays on your machine,
+and GrantTrace adds it to `.gitignore`.
 
-That's the full normal onboarding flow:
+</Step>
 
-```text
-install → record → review → commit
+<Step>
+
+### Compare with your App
+
+If the repository has an `app.yml` or a manifest:
+
+```bash title="Terminal"
+npx granttrace audit app.yml
 ```
 
-The review and acceptance steps are separate, visible decisions:
+<DocsImage className="w-full max-w-[44rem]" src="/cli/03-audit.png" alt="granttrace audit says contents could be read instead of write, and that nothing recorded needs checks" />
 
-<div className="grid gap-6 xl:grid-cols-2">
-  <DocsImage className="w-full rounded-xl border border-fd-border" src="/cli/02-review.png" alt="Terminal showing the GrantTrace permission review" />
-  <DocsImage className="w-full rounded-xl border border-fd-border" src="/cli/03-accept.png" alt="Terminal showing the accepted GrantTrace contract" />
-</div>
+For a live App without one, save the JSON from
+[`GET /app`](https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app)
+and pass that file.
 
-Regenerate these images after changing the CLI with `pnpm docs:capture-cli`.
-The capture script uses the real CLI and the local fixture, then renders the
-captured transcript as a terminal-window PNG.
+Code that no test runs can need more, so check before you remove anything.
+
+</Step>
+
+<Step>
+
+### Check it in CI
+
+```bash title="Terminal"
+npx granttrace record triage --no-review -- npm test
+npx granttrace check
+```
+
+`check` exits 6 when the contract changed and shows which route caused it. The
+[CI page](/docs/ci) has a complete workflow.
 
 </Step>
 
 </Steps>
 
-<details className="my-8 border-y border-fd-border py-4">
-  <summary className="cursor-pointer font-medium">How recording works</summary>
-  <div className="mt-4">
-    <p>
-      No source edit or separate initialization is required for the standard
-      Node.js path. GrantTrace injects a preload into the child process and
-      observes supported GitHub REST calls through Node's global <code>fetch</code>.
-      Standard Octokit clients use that path automatically.
-    </p>
-    <p>
-      Automatic capture is restricted to requests targeting exactly
-      <code>https://api.github.com</code>. Off-origin responses are ignored even
-      if they include a permission-like header. The command after <code>--</code>
-      is passed as an argument array without a shell, and output streams to your
-      terminal.
-    </p>
-    <p>
-      Recording the same scenario name again atomically replaces its previous
-      local observation file. On the first recording, GrantTrace creates private
-      <code>.granttrace/</code> state before the test process can start.
-      <code>granttrace init</code> remains available for explicit setup, while
-      <code>granttrace doctor</code> is optional diagnostics.
-    </p>
-    <p>
-      In CI or another noninteractive terminal, GrantTrace never prompts or
-      accepts. A changed contract exits <code>6</code>. Review it locally, or use
-      <code>granttrace check</code> followed by
-      <code>granttrace check --accept</code> when you want review and acceptance
-      as separate commands.
-    </p>
-  </div>
-</details>
+## Next
 
-## Add more scenarios
-
-```bash
-npx granttrace record release-read -- \
-  npm test -- release-read
-npx granttrace scenario list
-```
-
-Each successful recording solves one aggregate contract while preserving which
-scenario exercised each route.
-
-Removing the final recording is also a reviewable contraction. After
-`check --accept`, the v3 contract has zero observed scenarios, routes, selected
-permissions, and unknowns. Validated manual keeps are retained until you remove
-them explicitly; zero observed coverage never turns a keep into proven
-necessity.
-
-## One honest limit
-
-GrantTrace only knows what your command touched. Untested paths remain outside
-the contract's claim.
-
-## Next steps
-
-- [Run the complete triage-bot example](https://github.com/ToxFied/GrantTrace/tree/main/examples/triage-bot)
-- [Handle custom transports and runtimes](/docs/instrument-octokit)
-- [Add the contract check to CI](/docs/ci)
-- [Retain intentional unobserved access](/docs/manual-keeps)
-- [Configure an optional live proof](/docs/live-proof)
+- [A complete example bot](https://github.com/ToxFied/GrantTrace/tree/main/examples/triage-bot)
+- [When nothing is recorded](/docs/troubleshooting)
+- [Keep a permission no test covers](/docs/manual-keeps)
+- [What GrantTrace can't see](/docs/limitations)

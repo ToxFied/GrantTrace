@@ -62,7 +62,14 @@ describe("contract-check structured output", () => {
       mandatoryPermissions: [{ permission: "metadata", level: "read" }],
       changes: {
         permissionAdditions: [
-          { permission: "issues", from: null, to: "read" },
+          {
+            permission: "issues",
+            from: null,
+            to: "read",
+            neededBy: [
+              { method: "GET", template: "/repos/{owner}/{repo}/issues" },
+            ],
+          },
         ],
         permissionEscalations: [],
         permissionRemovals: [],
@@ -99,13 +106,49 @@ describe("contract-check structured output", () => {
 
     expect(await runCheck(["--format", "markdown"], output.context)).toBe(6);
     expect(output.stderr()).toBe("");
-    expect(output.stdout()).toContain("## GrantTrace contract check");
-    expect(output.stdout()).toContain("**Status:** Review required");
-    expect(output.stdout()).toContain("| Added | issues | — | read |");
-    expect(output.stdout()).toContain(
-      "| Added | GET | /repos/{owner}/{repo}/issues |",
+    expect(output.stdout()).toBe(`## GrantTrace: review required
+
+| Permission | Before | Now | Needed by |
+| --- | --- | --- | --- |
+| \`issues\` | none | **read** | \`GET /repos/{owner}/{repo}/issues\` |
+
+### Other changes
+
+- 1 scenario added
+
+| Permissions in this contract | Access | Source |
+| --- | --- | --- |
+| \`issues\` | read | used by the scenarios |
+| \`metadata\` | read | comes with every GitHub App |
+
+Based on 1 route in 1 scenario.
+
+If every change is intentional, run \`granttrace check --accept\` locally and commit \`granttrace.lock.json\`.
+`);
+  });
+
+  it("says why a request can't be accounted for", async () => {
+    await writeObservations(
+      join(directory, ".granttrace", "observations", "private-identity.ndjson"),
+      [
+        issueObservation(),
+        {
+          ...issueObservation(),
+          method: "POST",
+          routeTemplate: null,
+          requirements: null,
+          evidenceSource: "none",
+          finding: "graphql",
+        },
+      ],
     );
-    expect(output.stdout()).toContain("### Mandatory GitHub baseline");
+    const output = captureContext(directory);
+
+    expect(await runCheck(["--format", "markdown"], output.context)).toBe(7);
+    expect(output.stdout()).toContain("## GrantTrace: check blocked");
+    expect(output.stdout()).toContain(
+      "### Not accounted for\n\n- `POST /graphql`: GitHub publishes no permissions for GraphQL queries\n",
+    );
     expect(output.stdout()).not.toContain("private-identity");
   });
 
@@ -182,7 +225,9 @@ describe("contract-check structured output", () => {
 
     const markdown = captureContext(directory);
     expect(await runCheck(["--format", "markdown"], markdown.context)).toBe(6);
-    expect(markdown.stdout()).toContain("| Removed | GET | — |");
+    expect(markdown.stdout()).toContain(
+      "- Route no longer used `GET` on a route outside the catalog",
+    );
     expect(markdown.stdout()).not.toContain("private-owner");
   });
 
@@ -213,7 +258,7 @@ describe("contract-check structured output", () => {
     expect(withOptIn.stderr()).toContain("GrantTrace contract review required");
     const summary = await readFile(summaryPath, "utf8");
     expect(summary).toContain("existing summary");
-    expect(summary).toContain("## GrantTrace contract check");
+    expect(summary).toContain("## GrantTrace: review required");
     expect(summary).not.toContain("private-identity");
   });
 

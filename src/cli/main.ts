@@ -1,8 +1,10 @@
 import { runAnalyze } from "./analyze.js";
+import { runAudit } from "./audit.js";
 import { runCheck } from "./check.js";
 import { defaultCliContext, type CliContext, writeLine } from "./context.js";
 import { runDoctor } from "./doctor.js";
 import { ExitCode, type ExitCodeValue } from "./exit-codes.js";
+import { runExplain } from "./explain.js";
 import { runFrontier } from "./frontier.js";
 import { runInit } from "./init.js";
 import { runKeep } from "./keep.js";
@@ -11,49 +13,28 @@ import { runProve } from "./prove.js";
 import { runScenario } from "./scenario.js";
 import { TOOL_VERSION } from "../version.js";
 
-const COMMANDS = [
-  "analyze",
-  "check",
-  "doctor",
-  "frontier",
-  "init",
-  "keep",
-  "prove",
-  "record",
-  "scenario",
-] as const;
+const COMMANDS = {
+  analyze: runAnalyze,
+  audit: runAudit,
+  check: runCheck,
+  doctor: runDoctor,
+  explain: runExplain,
+  frontier: runFrontier,
+  init: runInit,
+  keep: runKeep,
+  prove: runProve,
+  record: runRecord,
+  scenario: runScenario,
+} as const;
+type CommandName = keyof typeof COMMANDS;
 
 export async function runCli(
   args: string[],
   context: CliContext = defaultCliContext(),
 ): Promise<ExitCodeValue> {
   const [command, ...commandArgs] = args;
-  if (command === "analyze") {
-    return runAnalyze(commandArgs, context);
-  }
-  if (command === "record") {
-    return runRecord(commandArgs, context);
-  }
-  if (command === "check") {
-    return runCheck(commandArgs, context);
-  }
-  if (command === "prove") {
-    return runProve(commandArgs, context);
-  }
-  if (command === "doctor") {
-    return runDoctor(commandArgs, context);
-  }
-  if (command === "init") {
-    return runInit(commandArgs, context);
-  }
-  if (command === "keep") {
-    return runKeep(commandArgs, context);
-  }
-  if (command === "frontier") {
-    return runFrontier(commandArgs, context);
-  }
-  if (command === "scenario") {
-    return runScenario(commandArgs, context);
+  if (command !== undefined && isCommand(command)) {
+    return COMMANDS[command](commandArgs, context);
   }
   if (command === "help") {
     const [helpCommand, ...unexpected] = commandArgs;
@@ -93,57 +74,48 @@ export async function runCli(
   return ExitCode.usage;
 }
 
+function isCommand(name: string): name is CommandName {
+  return Object.hasOwn(COMMANDS, name);
+}
+
 function helpText(): string {
   return [
     `GrantTrace ${TOOL_VERSION}`,
-    "Scenario-bound GitHub App REST permission contracts",
-    "",
-    "Core workflow",
-    "  granttrace record     Run, observe, review, and optionally accept a scenario",
-    "  granttrace check      Review or accept the aggregate contract",
-    "  granttrace scenario   List, inspect, or retire scenario recordings",
-    "",
-    "Setup and diagnostics",
-    "  granttrace init       Explicitly create private ignored local state",
-    "  granttrace doctor     Diagnose local and optional live prerequisites",
-    "",
-    "Access exceptions",
-    "  granttrace keep add|remove|list",
-    "                         Manage documented permission exceptions",
-    "",
-    "Permission policy",
-    "  granttrace frontier list|select",
-    "                         Review or choose a complete frontier assignment",
-    "",
-    "Live verification",
-    "  granttrace prove      Prove one accepted scenario with restricted access",
-    "",
-    "Advanced",
-    "  granttrace analyze    Analyze one NDJSON file without writing",
-    "",
-    "Help",
-    "  granttrace help <command>",
-    "  granttrace --version",
+    "Find the GitHub App permissions your tests actually use",
     "",
     "Start",
-    "  granttrace record <name> -- <test-command>",
+    "  granttrace record <name> -- <test command>",
     "",
-    "Guarantee",
-    "  For the GitHub REST operations observed in named scenarios,",
-    "  GrantTrace reports the permissions those scenarios",
-    "  demonstrably require. Untested behavior is outside the claim.",
+    "Everyday",
+    "  record     Run a command, observe its GitHub requests, review the result",
+    "  check      Compare recordings with the accepted contract, in CI or locally",
+    "  audit      Compare the permissions an App is granted with the contract",
+    "  explain    Show what one request, Octokit method or webhook event needs",
     "",
-    "Run granttrace <command> --help for command-specific usage.",
+    "Contract",
+    "  scenario   List, inspect or remove recordings",
+    "  frontier   Choose between equally small permission sets",
+    "  keep       Record a permission you need but cannot test",
+    "",
+    "More",
+    "  prove      Rerun a scenario against GitHub with only its permissions",
+    "  doctor     Diagnose local state and live prerequisites",
+    "  init       Create private local state explicitly",
+    "  analyze    Read one recording file without writing",
+    "",
+    "Run granttrace help <command> for usage.",
+    "",
+    "A contract covers the GitHub REST requests your scenarios make, nothing else.",
     "",
   ].join("\n");
 }
 
-function suggestCommand(input: string): (typeof COMMANDS)[number] | null {
+function suggestCommand(input: string): CommandName | null {
   if (input.length > 64 || !/^[a-z-]+$/u.test(input)) {
     return null;
   }
 
-  const ranked = COMMANDS.map((command) => ({
+  const ranked = Object.keys(COMMANDS).filter(isCommand).map((command) => ({
     command,
     distance: editDistance(input, command),
   })).sort(

@@ -1,10 +1,16 @@
-import { canonicalDNFKey, canonicalizeDNF } from "../permissions/canonical.js";
+import {
+  canonicalDNFKey,
+  canonicalizeDNF,
+  simplifyDNF,
+} from "../permissions/canonical.js";
 import { compareAscii } from "../deterministic.js";
 import type {
   EvidenceSource,
+  PermissionDNF,
   RouteRequirement,
 } from "../permissions/types.js";
 import type { Observation, ObservationFinding } from "../contract/observation.js";
+import { MANDATORY_INSTALLATION_PERMISSIONS } from "../proof/permission-baseline.js";
 import type { PermissionCatalog } from "./catalog.js";
 
 export type ContractUnknown = {
@@ -58,7 +64,7 @@ export function resolveEvidence(
   }
 
   const requirements: RouteRequirement[] = [];
-  for (const [key, group] of [...groups.entries()].sort(([left], [right]) =>
+  for (const [, group] of [...groups.entries()].sort(([left], [right]) =>
     compareAscii(left, right),
   )) {
     const first = group[0];
@@ -127,7 +133,6 @@ export function resolveEvidence(
       }
     }
 
-    void key;
   }
 
   return {
@@ -153,6 +158,7 @@ function resolveScenarioRoute(
       observation.finding === "malformed_header" ||
       observation.finding === "evidence_contradiction" ||
       observation.finding === "unsupported_api" ||
+      observation.finding === "graphql" ||
       observation.finding === "unresolved_route",
   );
   if (blocking !== undefined) {
@@ -194,12 +200,11 @@ function resolveScenarioRoute(
   const runtime = runtimeEvidence[0] ?? null;
   const embeddedCatalog = embeddedCatalogEvidence[0] ?? null;
   if (
-    (embeddedCatalog !== null &&
-      catalogEvidence !== null &&
-      canonicalDNFKey(embeddedCatalog) !== canonicalDNFKey(catalogEvidence)) ||
-    (runtime !== null &&
-      catalogEvidence !== null &&
-      canonicalDNFKey(runtime) !== canonicalDNFKey(catalogEvidence))
+    catalogEvidence !== null &&
+    [embeddedCatalog, runtime].some(
+      (evidence) =>
+        evidence !== null && !sameRequirement(evidence, catalogEvidence),
+    )
   ) {
     return {
       unknown: {
@@ -210,7 +215,9 @@ function resolveScenarioRoute(
     };
   }
 
-  const alternatives = runtime ?? embeddedCatalog ?? catalogEvidence;
+  // Equivalent evidence can be worded differently. The catalog's wording wins,
+  // so a mocked run and a live run produce the same contract.
+  const alternatives = catalogEvidence ?? runtime ?? embeddedCatalog;
   if (alternatives === null) {
     return {
       unknown: {
@@ -229,6 +236,14 @@ function resolveScenarioRoute(
     evidence.push("pinned_catalog");
   }
   return { alternatives, evidence };
+}
+
+/** Compares meaning: what each requirement demands beyond `metadata: read`. */
+function sameRequirement(left: PermissionDNF, right: PermissionDNF): boolean {
+  const [leftKey, rightKey] = [left, right].map((dnf) =>
+    canonicalDNFKey(simplifyDNF(dnf, MANDATORY_INSTALLATION_PERMISSIONS)),
+  );
+  return leftKey === rightKey;
 }
 
 function uniqueEvidence(

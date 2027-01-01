@@ -1,0 +1,9 @@
+# What this App asks for when someone installs it. Two of these are too much.
+name: triage-bot
+default_events:
+  - issues
+default_permissions:
+  contents: write
+  issues: write
+  metadata: read
+  pull_requests: write

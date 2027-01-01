@@ -1,6 +1,9 @@
+import { comparePermissionLevels } from "../permissions/canonical.js";
 import type { PermissionLevel } from "../permissions/types.js";
 import { compareAscii } from "../deterministic.js";
 import type { GrantTraceContract } from "./schema.js";
+
+type ContractUnknown = GrantTraceContract["unknowns"][number];
 
 export type PermissionChange = {
   permission: string;
@@ -24,11 +27,13 @@ export type ContractDiff = {
   manualKeepAdditions: ManualKeepChange[];
   manualKeepRemovals: ManualKeepChange[];
   manualKeepChanges: ManualKeepUpdate[];
+  unknownAdditions: ContractUnknown[];
+  unknownRemovals: ContractUnknown[];
   toolVersionChanged: boolean;
   apiVersionChanged: boolean;
   catalogChanged: boolean;
   semanticChange: boolean;
-  warningOnly: boolean;
+  /** False when only the recorded tool version or catalog identity moved. */
   hasBlockingChange: boolean;
 };
 
@@ -88,7 +93,7 @@ export function diffContracts(
       additions.push(change);
     } else if (to === null) {
       removals.push(change);
-    } else if (from === "read" && to === "write") {
+    } else if (comparePermissionLevels(to, from) > 0) {
       escalations.push(change);
     } else {
       reductions.push(change);
@@ -212,14 +217,39 @@ export function diffContracts(
     manualKeepAdditions,
     manualKeepRemovals,
     manualKeepChanges,
+    unknownAdditions: unknownsMissingFrom(previous, next),
+    unknownRemovals: unknownsMissingFrom(next, previous),
     toolVersionChanged: previous.toolVersion !== next.toolVersion,
     apiVersionChanged: previous.apiVersion !== next.apiVersion,
     catalogChanged:
       JSON.stringify(previous.catalog) !== JSON.stringify(next.catalog),
     semanticChange,
-    warningOnly: false,
-    hasBlockingChange: semanticChange,
+    hasBlockingChange:
+      JSON.stringify(withoutProvenance(previous)) !==
+      JSON.stringify(withoutProvenance(next)),
   };
+}
+
+function withoutProvenance(contract: GrantTraceContract) {
+  const { toolVersion: _tool, catalog: _catalog, ...decision } = contract;
+  return decision;
+}
+
+function unknownsMissingFrom(
+  reference: GrantTraceContract,
+  contract: GrantTraceContract,
+): ContractUnknown[] {
+  const known = new Set(reference.unknowns.map(unknownKey));
+  return contract.unknowns.filter((unknown) => !known.has(unknownKey(unknown)));
+}
+
+function unknownKey(unknown: ContractUnknown): string {
+  return JSON.stringify([
+    unknown.scenario,
+    unknown.method,
+    unknown.template,
+    unknown.finding,
+  ]);
 }
 
 function diffStrings(

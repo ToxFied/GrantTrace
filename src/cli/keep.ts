@@ -9,6 +9,7 @@ import {
   readContractWithMetadata,
   writeContractAtomic,
 } from "../contract/serialize.js";
+import type { PermissionLevel } from "../permissions/types.js";
 import type { CliContext } from "./context.js";
 import { writeLine } from "./context.js";
 import { ExitCode, type ExitCodeValue } from "./exit-codes.js";
@@ -104,10 +105,10 @@ export async function runKeep(
         [
           "GrantTrace keep failed",
           "",
-          "GrantTrace could not read or update granttrace.lock.json.",
+          "granttrace.lock.json is missing, invalid or could not be written.",
           "",
           "Next",
-          "  Create or validate granttrace.lock.json with granttrace check.",
+          "  granttrace record <name> -- <test command>",
           "",
         ].join("\n"),
       );
@@ -147,7 +148,7 @@ async function executeKeepCommand(
       ExitCode.success,
       "stdout",
       [
-        "Manual keeps (retained, not proven necessary)",
+        "Manual keeps",
         "",
         ...(keeps.length === 0
           ? ["  (none)"]
@@ -169,8 +170,8 @@ async function executeKeepCommand(
         [
           "GrantTrace keep usage error",
           "",
-          "Use <permission>:<read|write> and a 1–240 character reason.",
-          "Use plain text without secrets, URLs, or personal identifiers.",
+          "Give a permission such as actions:read and a reason of 1 to 240 characters.",
+          "The reason must be plain text without URLs or secrets.",
           "",
           helpText(),
           "",
@@ -181,7 +182,7 @@ async function executeKeepCommand(
       return keepExecution(
         ExitCode.usage,
         "stderr",
-        "GrantTrace keep blocked: metadata:read is already modeled as GitHub's mandatory baseline.",
+        "GrantTrace keep blocked: every GitHub App already has metadata: read.",
       );
     }
     const observed = contract.selectedPermissions[parsed.permission];
@@ -192,7 +193,7 @@ async function executeKeepCommand(
       return keepExecution(
         ExitCode.usage,
         "stderr",
-        "GrantTrace keep blocked: the accepted scenarios already select that access level.",
+        "GrantTrace keep blocked: the recorded tests already need that access.",
       );
     }
     const previous = contract.manualKeeps[parsed.permission];
@@ -215,10 +216,6 @@ async function executeKeepCommand(
         "",
         `  ${parsed.permission}: ${parsed.level}`,
         `  Reason: ${parsed.reason}`,
-        "",
-        "Meaning",
-        "  This permission will be requested during live proof, but GrantTrace",
-        "  will not call it observed or proven necessary.",
         "",
         "Next",
         "  Review and commit granttrace.lock.json.",
@@ -253,9 +250,6 @@ async function executeKeepCommand(
         "",
         `  ${permission.data}`,
         "",
-        "Meaning",
-        "  Future live proofs will no longer request this unproven access.",
-        "",
         "Next",
         "  Review and commit granttrace.lock.json.",
         "",
@@ -276,7 +270,7 @@ function keepExecution(
 
 function parseAdd(args: string[]): {
   permission: string;
-  level: "read" | "write";
+  level: PermissionLevel;
   reason: string;
 } | null {
   if (args.length !== 3 || args[1] !== "--reason") {
@@ -305,17 +299,19 @@ function parseAdd(args: string[]): {
 
 function helpText(): string {
   return [
-    "Manage explicitly retained, unproven permissions",
+    "Keep a permission that no recorded test uses",
     "",
     "Usage",
-    "  granttrace keep add <permission>:<read|write> --reason <text>",
+    "  granttrace keep add <permission>:<read|write|admin> --reason <text>",
     "  granttrace keep remove <permission>",
     "  granttrace keep list",
     "",
-    "Manual keeps are requested in live tokens but are never reported as",
-    "observed or proven necessary. Every keep requires a committed,",
-    "identity-free and secret-free human reason.",
-    "Adding or removing a keep is refused when CI is enabled.",
+    "Example",
+    '  granttrace keep add actions:read --reason "Nightly recovery job"',
+    "",
+    "The reason is saved in granttrace.lock.json, so leave out names and secrets.",
+    "A keep is your decision. GrantTrace never reports it as used by a test.",
+    "Adding and removing are refused in CI.",
     "",
   ].join("\n");
 }

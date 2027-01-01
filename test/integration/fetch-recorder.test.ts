@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { loadObservations } from "../../src/contract/observation-file.js";
 import { createRecorderConfig } from "../../src/octokit/config.js";
-import { ApiVersionMismatchError, RecorderPersistenceError } from "../../src/recorder/errors.js";
+import { RecorderPersistenceError } from "../../src/recorder/errors.js";
 import { withoutAutomaticCapture } from "../../src/recorder/suppression.js";
 import { installFetchRecorder } from "../../src/runtime/fetch-recorder.js";
 
@@ -43,7 +43,7 @@ describe("automatic fetch recorder", () => {
     await rm(sessionDirectory, { recursive: true, force: true });
   });
 
-  it("pins the API version and records only a canonical route and evidence", async () => {
+  it("records only a canonical route and evidence and leaves the request alone", async () => {
     let forwardedHeaders: Headers | null = null;
     const target = createTarget(async (_input, init) => {
       forwardedHeaders = new Headers(init?.headers);
@@ -70,8 +70,8 @@ describe("automatic fetch recorder", () => {
     );
 
     expect(response.status).toBe(201);
-    expect((forwardedHeaders as Headers | null)?.get("x-github-api-version"))
-      .toBe("2026-03-10");
+    expect((forwardedHeaders as Headers | null)?.has("x-github-api-version"))
+      .toBe(false);
     expect((forwardedHeaders as Headers | null)?.get("authorization"))
       .toContain(canaries[2]);
     expect(await response.text()).toContain(canaries[5]);
@@ -129,8 +129,8 @@ describe("automatic fetch recorder", () => {
       .toBe("kept");
     expect((forwardedHeaders as Headers | null)?.get("authorization"))
       .toBeNull();
-    expect((forwardedHeaders as Headers | null)?.get("x-github-api-version"))
-      .toBe("2026-03-10");
+    expect((forwardedHeaders as Headers | null)?.has("x-github-api-version"))
+      .toBe(false);
     expect(await loadObservations(observationPath())).toMatchObject([
       {
         method: "POST",
@@ -285,22 +285,43 @@ describe("automatic fetch recorder", () => {
     ]);
   });
 
-  it("rejects a conflicting explicit API version before sending", async () => {
-    const original = vi.fn(async () => new Response("unreachable"));
-    const target = createTarget(original);
+  it.each([
+    ["2022-11-28", "/repos/{owner}/{repo}/issues", "missing_evidence"],
+    ["2026-03-10", "/repos/{owner}/{repo}/issues", "missing_evidence"],
+    ["2031-01-01", null, "unsupported_api"],
+  ])(
+    "sends API version %s untouched and records what it can prove",
+    async (version, routeTemplate, finding) => {
+      const original = vi.fn(async () => new Response("ok"));
+      const target = createTarget(original);
+      installFetchRecorder(config(), target);
+      const init = { headers: { "X-GitHub-Api-Version": version } };
+
+      await target.fetch(
+        "https://api.github.com/repos/private-owner/private-repository/issues",
+        init,
+      );
+
+      expect(original).toHaveBeenCalledWith(expect.any(String), init);
+      expect(await loadObservations(observationPath())).toMatchObject([
+        { method: "GET", routeTemplate, finding },
+      ]);
+    },
+  );
+
+  it("accepts the partial responses hand-written mocks return", async () => {
+    const reply = { ok: true, json: async () => [] };
+    const target = createTarget(
+      vi.fn<typeof fetch>().mockResolvedValue(reply as unknown as Response),
+    );
     installFetchRecorder(config(), target);
 
-    await expect(
-      target.fetch(
-        "https://api.github.com/repos/private-owner/private-repository/issues",
-        {
-          headers: {
-            "X-GitHub-Api-Version": "2022-11-28",
-          },
-        },
-      ),
-    ).rejects.toBeInstanceOf(ApiVersionMismatchError);
-    expect(original).not.toHaveBeenCalled();
+    expect(
+      await target.fetch("https://api.github.com/repos/o/r/issues"),
+    ).toBe(reply);
+    expect(await loadObservations(observationPath())).toMatchObject([
+      { routeTemplate: "/repos/{owner}/{repo}/issues", status: null },
+    ]);
   });
 
   it("lets explicit GrantTrace instrumentation suppress automatic duplicates", async () => {

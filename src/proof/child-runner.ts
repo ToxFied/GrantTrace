@@ -5,11 +5,9 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 
-import {
-  loadObservations,
-} from "../contract/observation-file.js";
 import type { Observation } from "../contract/observation.js";
 import { ScenarioNameSchema } from "../permissions/schema.js";
+import { loadSession } from "../recorder/session.js";
 import { injectRuntimePreload } from "../runtime/injection.js";
 import {
   createProofChildEnvironment,
@@ -108,23 +106,16 @@ export async function runProofChild(input: {
     }
 
     const markerPath = join(sessionDirectory, "plugin-loaded");
-    const observationsPath = join(
-      sessionDirectory,
-      "observations.ndjson",
-    );
     const pluginLoaded = await pathExists(markerPath);
-    const observationsExist = await pathExists(observationsPath);
 
-    if (observationsExist) {
-      result.observations = await loadObservations(observationsPath);
-      if (
-        result.observations.some(
-          (observation) => observation.scenario !== scenario,
-        )
-      ) {
-        result.outcome = "analysis_failure";
-        return await finishWithCleanup(result, sessionDirectory);
-      }
+    result.observations = await loadSession(sessionDirectory);
+    if (
+      result.observations.some(
+        (observation) => observation.scenario !== scenario,
+      )
+    ) {
+      result.outcome = "analysis_failure";
+      return await finishWithCleanup(result, sessionDirectory);
     }
 
     if (child.interruptedBy !== null) {

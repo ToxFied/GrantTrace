@@ -22,7 +22,7 @@ const PERMISSIONS = [
   "issues",
   "pull_requests",
 ] as const;
-const LEVELS = ["read", "write"] as const;
+const LEVELS = ["read", "write", "admin"] as const;
 
 const permissionArbitrary = fc.constantFrom(...PERMISSIONS);
 const levelArbitrary = fc.constantFrom(...LEVELS);
@@ -167,7 +167,7 @@ describe("deterministic oracle assurance", () => {
             ...noise,
           ];
 
-          expect(resolveRuntimeRoute(method, input, entries)).toEqual(
+          expect(resolveRuntimeRoute(method, input, { entries })).toEqual(
             bruteForceRouteResolution(method, input, entries),
           );
         },
@@ -186,7 +186,7 @@ describe("deterministic oracle assurance", () => {
           fc.constant(null),
         ),
         (input) => {
-          expect(resolveRuntimeRoute("GET", input, [])).toEqual(
+          expect(resolveRuntimeRoute("GET", input, { entries: [] })).toEqual(
             bruteForceRouteResolution("GET", input, []),
           );
         },
@@ -323,12 +323,13 @@ function compareReferenceAssignments(
 }
 
 function countReferenceWrites(assignment: PermissionAssignment): number {
-  return Object.values(assignment).filter((level) => level === "write").length;
+  return Object.values(assignment).filter((level) => level !== "read").length;
 }
 
 function referenceWeight(assignment: PermissionAssignment): number {
   return Object.values(assignment).reduce(
-    (total, level) => total + (level === "write" ? 4 : 1),
+    (total, level) =>
+      total + (level === "admin" ? 16 : level === "write" ? 4 : 1),
     0,
   );
 }
@@ -353,7 +354,9 @@ function removeReferenceBaseline(
 }
 
 function referenceLevel(level: PermissionLevel | undefined): number {
-  return level === undefined ? 0 : level === "read" ? 1 : 2;
+  return level === undefined
+    ? 0
+    : ["read", "write", "admin"].indexOf(level) + 1;
 }
 
 function requestInput(form: string, href: string): string | URL | Request {
@@ -380,38 +383,83 @@ function bruteForceRouteResolution(
   if (method === "UNKNOWN") {
     return { kind: "unresolved", method, reason: "unresolved_route" };
   }
-  if (url.pathname === "/graphql" || url.pathname.endsWith("/graphql")) {
-    return { kind: "unresolved", method, reason: "unsupported_api" };
+  if (url.pathname === "/graphql") {
+    return { kind: "unresolved", method, reason: "graphql" };
   }
 
-  const matches = entries.flatMap((entry) => {
-    if (entry.method.toUpperCase() !== method) {
-      return [];
-    }
-    const score = referenceTemplateScore(entry.template, url.pathname);
-    return score === null ? [] : [{ entry, ...score }];
-  });
-  if (matches.length === 0) {
-    return { kind: "unresolved", method, reason: "unresolved_route" };
-  }
-
-  matches.sort((left, right) =>
-    right.literals !== left.literals
-      ? right.literals - left.literals
-      : left.catchAlls - right.catchAlls,
+  const segments = referenceSegments(url.pathname);
+  const matches = entries
+    .filter((entry) => entry.method.toUpperCase() === method)
+    .flatMap((entry) =>
+      alignments(entry.template.slice(1).split("/"), segments).map(
+        (signature) => ({ signature, template: entry.template }),
+      ),
+    )
+    .sort((left, right) =>
+      left.signature < right.signature
+        ? -1
+        : left.signature > right.signature
+          ? 1
+          : 0,
+    );
+  const best = matches[0];
+  const templates = new Set(
+    matches
+      .filter((match) => match.signature === best?.signature)
+      .map((match) => match.template),
   );
-  const best = matches[0]!;
-  const tied = matches.filter(
-    (match) =>
-      match.literals === best.literals &&
-      match.catchAlls === best.catchAlls,
-  );
-  return tied.length === 1
-    ? {
-        kind: "resolved",
-        route: { method, template: best.entry.template },
-      }
+  return best !== undefined && templates.size === 1
+    ? { kind: "resolved", route: { method, template: best.template } }
     : { kind: "unresolved", method, reason: "unresolved_route" };
+}
+
+/**
+ * Lists every way a template can cover the path. Each covered segment adds a
+ * digit, lower is more specific: 0 literal, 1 parameter, 2 and 3 the start and
+ * continuation of a multi-segment parameter. The smallest string wins.
+ */
+function alignments(template: string[], path: string[] | null): string[] {
+  if (path === null) {
+    return [];
+  }
+  const [segment, ...templateRest] = template;
+  if (segment === undefined) {
+    return path.length === 0 ? [""] : [];
+  }
+  const [value, ...pathRest] = path;
+  if (value === undefined) {
+    return [];
+  }
+  if (segment === "{path}" || segment === "{ref}") {
+    return path.flatMap((_, extra) =>
+      alignments(templateRest, path.slice(extra + 1)).map(
+        (suffix) => `2${"3".repeat(extra)}${suffix}`,
+      ),
+    );
+  }
+  if (segment.startsWith("{")) {
+    return value === ""
+      ? []
+      : alignments(templateRest, pathRest).map((suffix) => `1${suffix}`);
+  }
+  return segment === value
+    ? alignments(templateRest, pathRest).map((suffix) => `0${suffix}`)
+    : [];
+}
+
+function referenceSegments(pathname: string): string[] | null {
+  const segments = pathname.replace(/^\//u, "").split("/");
+  if (/^\/repos\/[^/]*\/[^/]*\/contents$/u.test(pathname)) {
+    segments.push("");
+  }
+  try {
+    const decoded = segments.map((segment) => decodeURIComponent(segment));
+    return decoded.some((segment) => /[\u0000-\u001f\u007f\\]/u.test(segment))
+      ? null
+      : decoded;
+  } catch {
+    return null;
+  }
 }
 
 function referenceParseUrl(input: unknown): URL | null {
@@ -469,74 +517,6 @@ function templateForPath(
     segments.push("{path}");
   }
   return `/${segments.join("/")}`;
-}
-
-function referenceTemplateScore(
-  template: string,
-  concretePath: string,
-): { literals: number; catchAlls: number } | null {
-  const decodedPath = referenceDecodePath(concretePath);
-  if (
-    decodedPath === null ||
-    decodedPath.length === 0 ||
-    decodedPath.length > 4_096 ||
-    decodedPath.includes("\\") ||
-    decodedPath.includes("%") ||
-    /[\u0000-\u001f\u007f]/u.test(decodedPath)
-  ) {
-    return null;
-  }
-
-  const expected = pathSegments(template);
-  const actual = pathSegments(decodedPath);
-  let actualIndex = 0;
-  let literals = 0;
-  let catchAlls = 0;
-
-  for (const [expectedIndex, segment] of expected.entries()) {
-    if (segment === "{path}" || segment === "{ref}") {
-      if (
-        expectedIndex !== expected.length - 1 ||
-        actualIndex >= actual.length
-      ) {
-        return null;
-      }
-      catchAlls += 1;
-      actualIndex = actual.length;
-      continue;
-    }
-
-    const concreteSegment = actual[actualIndex];
-    if (concreteSegment === undefined || concreteSegment.length === 0) {
-      return null;
-    }
-    if (/^\{[a-z][a-z0-9_]*\}$/u.test(segment)) {
-      actualIndex += 1;
-      continue;
-    }
-    if (segment !== concreteSegment) {
-      return null;
-    }
-    literals += 1;
-    actualIndex += 1;
-  }
-
-  return actualIndex === actual.length ? { literals, catchAlls } : null;
-}
-
-function referenceDecodePath(path: string): string | null {
-  if (path.length > 8_192) {
-    return null;
-  }
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return null;
-  }
-}
-
-function pathSegments(path: string): string[] {
-  return path.startsWith("/") ? path.slice(1).split("/") : [];
 }
 
 function referenceSafeTemplate(value: string): boolean {

@@ -10,6 +10,7 @@ export const ObservationFindingSchema = z.enum([
   "malformed_header",
   "evidence_contradiction",
   "unsupported_api",
+  "graphql",
 ]);
 
 export type ObservationFinding = z.infer<typeof ObservationFindingSchema>;
@@ -87,7 +88,8 @@ export const ObservationSchema = z
 
     const routeMustBeAbsent =
       observation.finding === "unresolved_route" ||
-      observation.finding === "unsupported_api";
+      observation.finding === "unsupported_api" ||
+      observation.finding === "graphql";
     if (routeMustBeAbsent && observation.routeTemplate !== null) {
       context.addIssue({
         code: "custom",

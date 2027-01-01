@@ -2,7 +2,8 @@ import { access, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { buildContract } from "../contract/build.js";
-import { diffContracts } from "../contract/diff.js";
+import { diffContracts, type ContractDiff } from "../contract/diff.js";
+import type { GrantTraceContract } from "../contract/schema.js";
 import {
   loadObservations,
   ObservationFileError,
@@ -12,12 +13,12 @@ import {
   ContractFileError,
   serializeContract,
   writeContractAtomic,
+  type ContractMigration,
 } from "../contract/serialize.js";
 import { githubPermissionCatalog } from "../evidence/catalog.js";
 import { compareAscii } from "../deterministic.js";
 import {
   renderAccepted,
-  renderAnalysisReport,
   renderCheckSuccess,
   renderContractDiff,
 } from "../reporting/terminal.js";
@@ -44,6 +45,7 @@ import {
 
 type CheckOptions = {
   accept: boolean;
+  allowUnknown: boolean;
   format: "json" | "markdown" | "text";
   githubStepSummary: boolean;
   lockPath: string;
@@ -74,7 +76,7 @@ export async function runCheck(
         "",
         "Usage",
         "  granttrace check",
-        "  granttrace check --accept",
+        "  granttrace check --accept [--allow-unknown]",
         "  granttrace check [--format <text|json|markdown>]",
         "  granttrace check [--github-step-summary]",
         "  granttrace check [--observations <path>] [--lock <path>]",
@@ -82,6 +84,8 @@ export async function runCheck(
         "Without --accept, every semantic change exits 6 for CI review.",
         "--accept writes the reviewed contract to granttrace.lock.json.",
         "--accept is refused when CI is enabled.",
+        "--allow-unknown also accepts requests whose permissions cannot be known,",
+        "such as GraphQL. They stay listed in the contract, and a new one exits 7.",
         "--github-step-summary safely appends Markdown only when explicitly requested.",
         "",
       ].join("\n"),
@@ -92,7 +96,7 @@ export async function runCheck(
   if (options === null) {
     writeLine(
       context.stderr,
-      "Usage: granttrace check [--accept] [--format <text|json|markdown>] [--github-step-summary] [--observations <path>] [--lock <path>]",
+      "Usage: granttrace check [--accept [--allow-unknown]] [--format <text|json|markdown>] [--github-step-summary] [--observations <path>] [--lock <path>]",
     );
     return ExitCode.usage;
   }
@@ -179,17 +183,19 @@ async function executeCheck(
     }
 
     const next = buildContract(observations, githubPermissionCatalog);
-    if (next.unknowns.length > 0) {
-      return checkExecution(
-        ExitCode.evidenceBlocked,
-        "evidence_blocked",
-        renderAnalysisReport(next, observations.length),
-        "stderr",
-        { contract: next },
-      );
-    }
-
     if (!lockExists) {
+      const emptyPrevious = {
+        ...next,
+        scenarios: [],
+        routes: [],
+        selectedPermissions: {},
+        permissionFrontier: [{}],
+        unknowns: [],
+      };
+      const diff = diffContracts(emptyPrevious, next);
+      if (diff.unknownAdditions.length > 0 && !options.allowUnknown) {
+        return blockedExecution(next, diff);
+      }
       if (options.accept) {
         await writeContractAtomic(options.lockPath, next);
         return checkExecution(
@@ -201,14 +207,6 @@ async function executeCheck(
         );
       }
 
-      const emptyPrevious = {
-        ...next,
-        scenarios: [],
-        routes: [],
-        selectedPermissions: {},
-        permissionFrontier: [{}],
-      };
-      const diff = diffContracts(emptyPrevious, next);
       return checkExecution(
         ExitCode.contractChanged,
         "review_required",
@@ -247,6 +245,29 @@ async function executeCheck(
     }
 
     const diff = diffContracts(previous, nextWithManualKeeps);
+    if (diff.unknownAdditions.length > 0 && !options.allowUnknown) {
+      return blockedExecution(
+        nextWithManualKeeps,
+        diff,
+        loadedPrevious.migrations,
+      );
+    }
+
+    // A newer GrantTrace or catalog that reaches the same routes, requirements
+    // and permissions leaves nothing to review, so an upgrade keeps CI green.
+    if (
+      !options.accept &&
+      loadedPrevious.migrations.length === 0 &&
+      !diff.hasBlockingChange
+    ) {
+      return checkExecution(
+        ExitCode.success,
+        "passed",
+        renderCheckSuccess(nextWithManualKeeps, { provenanceMoved: true }),
+        "stdout",
+        { contract: nextWithManualKeeps, diff },
+      );
+    }
 
     if (options.accept) {
       await writeContractAtomic(options.lockPath, nextWithManualKeeps);
@@ -312,6 +333,23 @@ async function executeCheck(
   }
 }
 
+function blockedExecution(
+  contract: GrantTraceContract,
+  diff: ContractDiff,
+  migrations: ContractMigration[] = [],
+): CheckExecution {
+  return checkExecution(
+    ExitCode.evidenceBlocked,
+    "evidence_blocked",
+    renderContractDiff(diff, contract, {
+      migrations,
+      newUnknowns: diff.unknownAdditions,
+    }),
+    "stderr",
+    { contract, diff, migrations },
+  );
+}
+
 function reviewNextAction(
   presentation: "record" | "standalone",
   context: CliContext,
@@ -339,6 +377,7 @@ function parseCheckArguments(
   cwd: string,
 ): CheckOptions | null {
   let accept = false;
+  let allowUnknown = false;
   let format: CheckOptions["format"] = "text";
   let formatSet = false;
   let githubStepSummary = false;
@@ -349,6 +388,10 @@ function parseCheckArguments(
     const argument = args[index];
     if (argument === "--accept" && !accept) {
       accept = true;
+      continue;
+    }
+    if (argument === "--allow-unknown" && !allowUnknown) {
+      allowUnknown = true;
       continue;
     }
     if (argument === "--github-step-summary" && !githubStepSummary) {
@@ -381,8 +424,12 @@ function parseCheckArguments(
     return null;
   }
 
+  if (allowUnknown && !accept) {
+    return null;
+  }
   return {
     accept,
+    allowUnknown,
     format,
     githubStepSummary,
     lockPath,
@@ -496,10 +543,11 @@ function renderNoObservations(): string {
   return [
     "GrantTrace check failed",
     "",
-    "No observations were found.",
+    "No observations were found. Recordings are not in Git, so CI has to record",
+    "before it checks.",
     "",
     "Next",
-    "  Run an instrumented scenario with granttrace record.",
+    "  granttrace record <name> --no-review -- <test command>",
     "",
   ].join("\n");
 }

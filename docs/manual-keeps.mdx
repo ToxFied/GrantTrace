@@ -1,55 +1,47 @@
 ---
 title: Manual keeps
-description: Retain intentional access without misrepresenting it as observed necessity.
+description: Keep a permission that no recorded test uses, with a reason in the contract.
 ---
 
-Some GitHub App access may be required by a separately reviewed path that your
-recorded scenarios do not exercise. A manual keep makes that exception
-explicit.
+Your App may need a permission that none of your tests use, for example in a
+recovery job. A manual keep writes that down in `granttrace.lock.json`, so that
+`audit` doesn't ask you to remove it.
 
 ## Add a keep
 
 ```bash
-npx granttrace keep add contents:read \
-  --reason "Required by a separately reviewed webhook recovery path"
+npx granttrace keep add actions:read \
+  --reason "The nightly recovery job lists failed workflow runs"
 ```
 
-Every reason is committed review text: 1–240 characters, identity-free and
-secret-free. Control, formatting, or invisible characters, URLs, and obvious
-private-key or token-shaped strings are rejected and are not echoed. You remain
-responsible for excluding identities or sensitive context that a validator
-cannot recognize mechanically.
+The command changes the lockfile directly. Review the diff and commit it.
+
+The reason is 1 to 240 characters of plain text, and everyone with access to the
+repository can read it. GrantTrace rejects URLs, invisible characters and
+anything that looks like a key or token. It can't recognize a name or an internal
+detail, so leave those out yourself.
 
 ```bash
 npx granttrace keep list
-npx granttrace keep remove contents
+npx granttrace keep remove actions
 ```
 
-`keep add` and `keep remove` intentionally update the accepted lockfile
-directly. Review and commit that diff.
+You can't keep `metadata: read`, which every App has, or a permission the
+recorded tests already need. `keep add` and `keep remove` are refused in CI.
 
 ## What a keep means
 
-A keep is not observed access and GrantTrace never calls it proven necessity.
-It stays separate from `selectedPermissions`.
+A keep is your decision, not something GrantTrace saw. The contract stores it
+apart from the permissions your tests use, and no report calls it observed.
 
-During live proof:
+Keeps belong to the whole contract. Every [live proof](/docs/live-proof) asks for
+them, whichever scenario it runs:
 
 ```text
-requested = scenario-selected permissions + all manual keeps
-effective = requested + mandatory metadata:read
+requested = permissions the scenario uses + all manual keeps
+granted   = requested + metadata: read
 ```
 
-The raw installation-token response must match the effective assignment
-exactly. Additional or missing access blocks the proof.
+GitHub's answer has to match that exactly, or the proof stops.
 
-Keeps are global. Every scenario proof requests every validated keep, so prefer
-small, specific exceptions and revisit them when the separately reviewed path
-changes.
-
-If all scenario recordings are retired, `check --accept` preserves validated
-keeps in the zero-scenario contract until you remove them explicitly. They
-remain retained, unproven access and do not become observed coverage.
-
-You cannot add a keep that duplicates selected access or the mandatory
-`metadata:read` baseline.
+A keep stays until you remove it, even if you delete every recording.

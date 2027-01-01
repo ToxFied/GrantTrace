@@ -15,7 +15,7 @@ export default function StartHereRedirect() {
   }, [router]);
 
   return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
+    <main id="nd-page" className="mx-auto max-w-3xl px-6 py-16">
       <p>
         This guide moved to <Link href={quickstartPath}>Quickstart</Link>.
       </p>

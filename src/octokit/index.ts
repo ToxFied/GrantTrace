@@ -2,7 +2,6 @@ import { Octokit } from "@octokit/core";
 import { grantTrace } from "./plugin.js";
 
 export {
-  ApiVersionMismatchError,
   createGrantTracePlugin,
   grantTrace,
   RecorderPersistenceError,

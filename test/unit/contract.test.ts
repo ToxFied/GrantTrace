@@ -9,7 +9,7 @@ import {
   contractHash,
   serializeContract,
 } from "../../src/contract/serialize.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 
 const fixturePath = new URL(
   "../fixtures/observations/triage.ndjson",
@@ -19,7 +19,7 @@ const fixturePath = new URL(
 describe("deterministic contract", () => {
   it("selects issues:write for the current issue-comment alternatives", async () => {
     const observations = await loadObservations(fixturePath.pathname);
-    const contract = buildContract(observations, fixtureCatalog);
+    const contract = buildContract(observations, githubPermissionCatalog);
 
     expect(contract.selectedPermissions).toEqual({ issues: "write" });
     expect(contract.routes).toHaveLength(1);
@@ -32,7 +32,7 @@ describe("deterministic contract", () => {
 
   it("accepts any complete frontier assignment as the selected policy", async () => {
     const observations = await loadObservations(fixturePath.pathname);
-    const contract = buildContract(observations, fixtureCatalog);
+    const contract = buildContract(observations, githubPermissionCatalog);
     const selectedAlternative = {
       ...contract,
       selectedPermissions: { pull_requests: "write" as const },
@@ -52,8 +52,8 @@ describe("deterministic contract", () => {
 
   it("is byte-identical for semantically identical reordered input", async () => {
     const observations = await loadObservations(fixturePath.pathname);
-    const first = buildContract(observations, fixtureCatalog);
-    const second = buildContract([...observations].reverse(), fixtureCatalog);
+    const first = buildContract(observations, githubPermissionCatalog);
+    const second = buildContract([...observations].reverse(), githubPermissionCatalog);
 
     expect(serializeContract(first)).toBe(serializeContract(second));
     expect(contractHash(first)).toBe(contractHash(second));
@@ -63,7 +63,7 @@ describe("deterministic contract", () => {
   it("does not inherit source file text into the contract", async () => {
     const source = await readFile(fixturePath, "utf8");
     const observations = await loadObservations(fixturePath.pathname);
-    const serialized = serializeContract(buildContract(observations, fixtureCatalog));
+    const serialized = serializeContract(buildContract(observations, githubPermissionCatalog));
 
     expect(source).toContain("triage-integration");
     expect(serialized).not.toContain("\"status\"");

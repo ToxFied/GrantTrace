@@ -19,9 +19,12 @@ const config = {
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
   },
-  turbopack: {
-    root: repositoryRoot,
+  // ../src imports its own files as "./x.js", which Turbopack cannot map to .ts.
+  webpack(webpackConfig) {
+    webpackConfig.resolve.extensionAlias = { ".js": [".ts", ".tsx", ".js"] };
+    return webpackConfig;
   },
+  outputFileTracingRoot: repositoryRoot,
 };
 
 export default withMDX(config);

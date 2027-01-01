@@ -17,11 +17,11 @@ const mono = Geist_Mono({
 export const metadata: Metadata = {
   metadataBase: new URL(productionUrl),
   title: {
-    default: "GrantTrace Docs",
+    default: "GrantTrace",
     template: "%s · GrantTrace",
   },
   description:
-    "See which GitHub App permissions each tested behavior actually uses, with evidence that stays reviewable in Git.",
+    "Find the GitHub App permissions your tests actually use, and catch the ones you grant for nothing.",
   icons: {
     icon: [
       {
@@ -31,17 +31,17 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: "GrantTrace Docs",
+    title: "GrantTrace",
     description:
-      "See which GitHub App permissions each tested behavior actually uses, with evidence that stays reviewable in Git.",
+      "Find the GitHub App permissions your tests actually use, and catch the ones you grant for nothing.",
     type: "website",
-    siteName: "GrantTrace Docs",
+    siteName: "GrantTrace",
   },
   twitter: {
     card: "summary",
-    title: "GrantTrace Docs",
+    title: "GrantTrace",
     description:
-      "See which GitHub App permissions each tested behavior actually uses, with evidence that stays reviewable in Git.",
+      "Find the GitHub App permissions your tests actually use, and catch the ones you grant for nothing.",
   },
 };
 
@@ -49,7 +49,7 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#080808" },
+    { media: "(prefers-color-scheme: dark)", color: "#000000" },
   ],
 };
 
@@ -65,7 +65,7 @@ export default function Layout({ children }: LayoutProps<"/">) {
           href="#nd-page"
           className="fixed start-4 top-4 z-50 -translate-y-20 rounded-lg bg-fd-primary px-4 py-2 text-sm font-medium text-fd-primary-foreground shadow-lg transition-transform focus:translate-y-0 focus:outline-none focus:ring-2 focus:ring-fd-ring focus:ring-offset-2 focus:ring-offset-fd-background"
         >
-          Skip to documentation
+          Skip to content
         </a>
         <Provider>{children}</Provider>
       </body>

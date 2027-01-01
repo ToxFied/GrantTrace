@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 
 import { buildContract } from "../../src/contract/build.js";
 import { diffContracts } from "../../src/contract/diff.js";
+import type { Observation } from "../../src/contract/observation.js";
 import { loadObservations } from "../../src/contract/observation-file.js";
 import { serializeContract } from "../../src/contract/serialize.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import {
   renderAnalysisReport,
   renderContractDiff,
@@ -20,7 +21,7 @@ const fixture = new URL(
 describe("golden output", () => {
   it("keeps contract and plain terminal output stable", async () => {
     const observations = await loadObservations(fixture.pathname);
-    const contract = buildContract(observations, fixtureCatalog);
+    const contract = buildContract(observations, githubPermissionCatalog);
     const emptyPrevious = {
       ...contract,
       scenarios: [],
@@ -40,6 +41,31 @@ describe("golden output", () => {
     await expectGolden(
       "new-permission-diff.txt",
       renderContractDiff(diffContracts(emptyPrevious, contract), contract),
+    );
+  });
+
+  it("blames a level change on the routes that need the new level", () => {
+    const observe = (method: "GET" | "PUT"): Observation => ({
+      schemaVersion: 1,
+      scenario: "docs",
+      method,
+      routeTemplate: "/repos/{owner}/{repo}/contents/{path}",
+      status: 200,
+      requirements: null,
+      evidenceSource: "pinned_catalog",
+      finding: null,
+    });
+    const before = buildContract([observe("GET")], githubPermissionCatalog);
+    const after = buildContract(
+      [observe("GET"), observe("PUT")],
+      githubPermissionCatalog,
+    );
+    expect(renderContractDiff(diffContracts(before, after), after)).toContain(
+      [
+        "  ~ contents: read -> write",
+        "      PUT /repos/{owner}/{repo}/contents/{path}",
+        "",
+      ].join("\n"),
     );
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "../security/private-key-provider.js";
 import { LiveFixtureConfig } from "../proof/live-config.js";
 import type { CliContext } from "./context.js";
+import { NODE_IS_SUPPORTED, NODE_REQUIREMENT } from "./node-support.js";
 import { writeLine } from "./context.js";
 import { ExitCode, type ExitCodeValue } from "./exit-codes.js";
 import {
@@ -72,37 +73,37 @@ export async function runDoctor(
     }
   }
 
-  const nodeMajor = Number.parseInt(process.versions.node.split(".")[0] ?? "", 10);
-  const nodeReady = Number.isInteger(nodeMajor) && nodeMajor >= 22;
   lines.push(
     diagnostic(
-      nodeReady ? "PASS" : "FAIL",
-      nodeReady ? `Node ${process.versions.node}` : "Node 22+ required",
+      NODE_IS_SUPPORTED ? "PASS" : "FAIL",
+      NODE_IS_SUPPORTED ? `Node ${process.versions.node}` : NODE_REQUIREMENT,
     ),
   );
-  blocking ||= !nodeReady;
+  blocking ||= !NODE_IS_SUPPORTED;
 
+  // record creates both of these, so a fresh clone without them is fine.
+  const state = await inspectLocalState(context.cwd);
+  const uninitialized = state.issue === "missing";
   const ignored = await stateIgnorePresent(context.cwd);
   lines.push(
     diagnostic(
-      ignored ? "PASS" : "FAIL",
+      ignored ? "PASS" : uninitialized ? "INFO" : "FAIL",
       ignored ? ".granttrace/ is ignored" : ".granttrace/ is not ignored",
     ),
   );
-  blocking ||= !ignored;
+  blocking ||= !ignored && !uninitialized;
 
-  const state = await inspectLocalState(context.cwd);
   lines.push(
     diagnostic(
-      state.ready ? "PASS" : "FAIL",
+      state.ready ? "PASS" : uninitialized ? "INFO" : "FAIL",
       state.ready
         ? `Local state is private; ${state.observationFiles} scenario recording${
-        state.observationFiles === 1 ? "" : "s"
+            state.observationFiles === 1 ? "" : "s"
           } found`
         : localStateMessage(state.issue),
     ),
   );
-  blocking ||= !state.ready;
+  blocking ||= !state.ready && !uninitialized;
   if (state.staleSessions > 0) {
     lines.push(
       diagnostic(
@@ -175,19 +176,22 @@ export async function runDoctor(
   if (blocking) {
     lines.push(
       "Result",
-      "  Local verification is blocked.",
+      "  Recording is blocked.",
       "",
       "Next",
-      "  Fix the failed item above, verify any live mutation residue, then run granttrace doctor again.",
+      "  Fix what failed above, then run granttrace doctor again.",
+      ...(state.staleSessions > 0
+        ? ["  If a live proof was interrupted, check its repository for leftovers first."]
+        : []),
       "",
     );
-  } else if (!state.ready) {
+  } else if (uninitialized) {
     lines.push(
       "Result",
-      "  Runtime is compatible; local setup is not initialized.",
+      "  Ready to record.",
       "",
       "Next",
-      "  granttrace init",
+      "  granttrace record <name> -- <test command>",
       "",
     );
   } else {
@@ -260,7 +264,7 @@ function localStateMessage(
 ): string {
   switch (issue) {
     case "missing":
-      return "Local state is not initialized";
+      return "Nothing is recorded here yet";
     case "unsafe_root":
       return "Local state root is not a private directory owned by the current user";
     case "unsafe_observations":

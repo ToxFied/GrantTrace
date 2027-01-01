@@ -15,7 +15,7 @@ import { runCli } from "../../src/cli/main.js";
 import { buildContract } from "../../src/contract/build.js";
 import type { Observation } from "../../src/contract/observation.js";
 import { writeContractAtomic } from "../../src/contract/serialize.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import type { CliContext } from "../../src/cli/context.js";
 import type { LiveCommentTransport } from "../../src/proof/comment-transport.js";
 import type { InstallationTokenTransport } from "../../src/proof/token-broker.js";
@@ -74,7 +74,7 @@ describe("prove CLI workflow", () => {
     }).privateKey;
     await writeContractAtomic(
       join(workingDirectory, "granttrace.lock.json"),
-      buildContract([observation], fixtureCatalog),
+      buildContract([observation], githubPermissionCatalog),
     );
   });
 
@@ -156,7 +156,7 @@ describe("prove CLI workflow", () => {
   it("labels a completed proof with no applicable control as restricted-scope reproduction", async () => {
     await writeContractAtomic(
       join(workingDirectory, "granttrace.lock.json"),
-      buildContract([contentsObservation], fixtureCatalog),
+      buildContract([contentsObservation], githubPermissionCatalog),
     );
     const result = await invoke(
       ["prove", "disposable-comment", "--", "unused-command"],
@@ -184,7 +184,7 @@ describe("prove CLI workflow", () => {
   it("labels permission-name necessity as partial when controls cover only some selected permissions", async () => {
     await writeContractAtomic(
       join(workingDirectory, "granttrace.lock.json"),
-      buildContract([observation, contentsObservation], fixtureCatalog),
+      buildContract([observation, contentsObservation], githubPermissionCatalog),
     );
     const result = await invoke(
       ["prove", "disposable-comment", "--", "unused-command"],

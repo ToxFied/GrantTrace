@@ -45,16 +45,15 @@ export async function runInit(
       [
         "GrantTrace is ready for local recording",
         "",
-        `Local state  .granttrace/ (private, ignored${
-          ignoreChanged ? " just added to .gitignore" : ""
-        })`,
+        ignoreChanged
+          ? "Created .granttrace/ for private local state and added it to .gitignore."
+          : "Private local state is in .granttrace/, which Git ignores.",
         "",
         "Next",
         "  Run one named scenario:",
         "  granttrace record <name> -- <test-command>",
         "",
-        "GrantTrace automatically observes standard Node fetch and Octokit.",
-        "Custom transports can use the granttrace/octokit adapter.",
+        "Requests made with fetch, Octokit, axios or node:http are recorded.",
         "",
       ].join("\n"),
     );
@@ -101,7 +100,7 @@ export async function ensureStateIsIgnored(cwd: string): Promise<boolean> {
     existing
       .split(/\r?\n/u)
       .map((line) => line.trim())
-    .some((line) => line === ".granttrace/" || line === "/.granttrace/")
+      .some((line) => line === ".granttrace/" || line === "/.granttrace/")
   ) {
     return false;
   }

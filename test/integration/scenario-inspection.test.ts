@@ -68,16 +68,15 @@ describe("scenario inspection", () => {
       await runCli(["scenario", "inspect", "issues-read"], output.context),
     ).toBe(0);
     expect(output.stderr()).toBe("");
-    expect(output.stdout()).toContain("Scenario: issues-read");
-    expect(output.stdout()).toContain("Observed: 2 GitHub REST operations");
+    expect(output.stdout()).toContain("Scenarios  issues-read");
+    expect(output.stdout()).toContain("Requests   2");
     expect(output.stdout()).toContain("issues: read");
     expect(output.stdout()).not.toContain("actions: read");
     expect(
       output.stdout().match(/GET \/repos\/\{owner\}\/\{repo\}\/issues/gu),
     ).toHaveLength(1);
-    expect(output.stdout()).toContain("Runtime response header");
     expect(output.stdout()).toContain(
-      "accepted policy and manual keeps are not included",
+      "The accepted contract and its manual keeps are not",
     );
     expect(await readFile(lockPath, "utf8")).toBe(before);
     expect(await readFile(observationPath, "utf8")).toBe(recording);
@@ -107,11 +106,12 @@ describe("scenario inspection", () => {
         await runCli(["scenario", "inspect", "issues-read"], output.context),
       ).toBe(7);
       expect(output.stdout()).toBe("");
-      expect(output.stderr()).toContain("Analysis blocked");
+      expect(output.stderr()).toContain("GrantTrace analysis blocked");
       expect(output.stderr()).toContain(
-        kind === "unresolved" ? "Unrecognized REST route" : "Evidence conflict",
+        kind === "unresolved"
+          ? "not a documented GitHub REST route"
+          : "GitHub's response disagrees",
       );
-      expect(output.stderr()).not.toContain("Selected permission contract");
     },
   );
 

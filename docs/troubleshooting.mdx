@@ -5,20 +5,23 @@ description: Fix common GrantTrace failures from the message or exit code you ca
 
 ## `record` reports no observed operation
 
-- Confirm the command starts a Node.js process and actually makes at least one
-  GitHub REST request before exiting.
-- Confirm the request uses Node's global `fetch` or a standard Octokit client.
-- Confirm the request targets exactly `https://api.github.com`. Automatic
-  capture deliberately ignores local stubs, proxy origins, and GitHub
-  Enterprise endpoints even when they return permission-like headers.
-- Check whether the client supplies custom `fetch`, replaces the transport,
-  starts a worker or subprocess that discards the injected Node options, or
-  runs outside Node.js.
-- For those advanced cases, use the
-  [explicit GrantTrace adapter](/docs/instrument-octokit).
+The command finished, but GrantTrace saw no request to GitHub. Check these in
+order:
 
-An unsupported route is still recorded as a safe blocking finding. In that
-case `record` exits `7`.
+- Does the command really reach code that calls `api.github.com`? A filter that
+  matches no test also exits successfully.
+- Do the tests mock the Octokit object, such as
+  `{ issues: { createComment: fn } }`? Then nothing is sent and there is nothing
+  to record. Mock at the HTTP level with nock or msw.
+- Does a test replace `fetch`? That works when Octokit makes the call, but not
+  when your own code calls `fetch`. Use nock or msw there.
+- Do requests go to a local server or a made-up host? Name it with
+  `--api-url http://localhost:3000`. When Octokit made the call, the message
+  already shows the address.
+- Does something between the command and your test clear `NODE_OPTIONS`?
+
+[Limitations](/docs/limitations#what-the-recorder-sees) has the full table of
+clients.
 
 ## `record` prints a diff but does not ask to accept
 
@@ -45,28 +48,30 @@ Never put `--accept` in CI.
 
 ## `record` or `check` exits `7`
 
-GrantTrace found an unknown or unsupported route, a malformed permission
-header, or a disagreement between runtime and catalog evidence.
+Some requests have no known permission. The report names the reason for each:
 
-Do not add a permission by guess. Check the [REST catalog](/docs/catalog), adjust
-the scenario, or contribute a catalog entry backed by the pinned official
-GitHub documentation.
+- **GraphQL.** GitHub publishes no permissions for it. Work out by hand what the
+  query needs, add it with [`keep`](/docs/manual-keeps), and accept the blind
+  spot with `granttrace check --accept --allow-unknown`.
+- **No published permissions.** The route exists, but GitHub's docs don't say what
+  it needs. Handle it the same way.
+- **Not a documented route.** Usually a typo in a URL or a test that calls a path
+  that doesn't exist. `record --show-unknown` prints the path. Fix the test.
+- **Unknown API version.** The request sent an `X-GitHub-Api-Version` other than
+  `2022-11-28` or `2026-03-10`.
+- **The response disagrees with the documentation.** A mock with an invented
+  `X-Accepted-GitHub-Permissions` header does this. With a real response, please
+  [open an issue](https://github.com/ToxFied/GrantTrace/issues).
 
-## `doctor` says local state is not initialized
+Accepted unknowns stay in the contract. `check` passes with them and fails only on
+a new one.
 
-Run:
-
-```bash
-npx granttrace init
-npx granttrace doctor
-```
-
-Doctor severity is intentional:
+## What `doctor` severities mean
 
 - `FAIL` blocks local execution.
 - `WARN` means attempted optional live configuration is incomplete or unsafe;
   offline record/check work remains available.
-- `INFO` means optional live proof is absent and is nonblocking.
+- `INFO` needs no action. Nothing is recorded yet, or live proof isn't set up.
 - `PASS` means that check succeeded.
 
 Stale sessions are a `FAIL`. Inspect them and verify any possible live mutation

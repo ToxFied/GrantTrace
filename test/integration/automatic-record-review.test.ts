@@ -77,14 +77,13 @@ describe("record and review with the explicit Octokit adapter", () => {
     );
 
     expect(code).toBe(0);
-    expect(stdout).toContain("GrantTrace initialized");
-    expect(stdout).toContain("GrantTrace recording started");
+    expect(stdout).toContain("Created .granttrace/");
+    expect(stdout).toMatch(/^GrantTrace recording \S+$/mu);
     expect(stdout).toContain("GrantTrace record complete");
     expect(stdout).toContain("GrantTrace contract accepted");
     expect(stderr).toContain("GrantTrace contract review required");
-    expect(stderr).toContain("Changes  1 permission · 1 scenario · 1 route");
-    expect(stderr).toContain("issues: write");
-    expect(stderr).toContain("Decision");
+    expect(stderr).toContain("+ issues: write");
+    expect(stderr).toContain("Accept only if every change above is intentional.");
     expect(question).toBe("Accept this permission contract? [y/N] ");
 
     const contract = await readFile(
@@ -136,7 +135,7 @@ describe("record and review with the explicit Octokit adapter", () => {
 
     expect(code).toBe(6);
     expect(stderr).toContain("GrantTrace contract review required");
-    expect(stderr).toContain("This terminal is noninteractive");
+    expect(stderr).toContain("this terminal is not interactive");
     await expect(
       readFile(join(workingDirectory, "granttrace.lock.json"), "utf8"),
     ).rejects.toBeDefined();

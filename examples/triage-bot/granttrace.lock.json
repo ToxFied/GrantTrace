@@ -4,15 +4,38 @@
   "apiVersion": "2026-03-10",
   "catalog": {
     "source": "github-docs",
-    "version": "2026-03-10.20260723.1",
-    "checksum": "sha256:bff9744ff9658e3f2e01d65441ab2415be25a1553855c786af5d6ec68a2f716d"
+    "version": "2026-03-10.20261231",
+    "checksum": "sha256:8a717a8e8ffd6ead5c2814c72d3749f761dda2750393e163218cb7f6a748c204"
   },
   "scenarios": [
     {
-      "name": "triage-comment"
+      "name": "triage"
     }
   ],
   "routes": [
+    {
+      "method": "GET",
+      "template": "/repos/{owner}/{repo}/contents/{path}",
+      "alternatives": [
+        [
+          {
+            "permission": "contents",
+            "level": "read"
+          }
+        ]
+      ],
+      "evidence": [
+        "pinned_catalog"
+      ],
+      "scenarioEvidence": {
+        "triage": [
+          "pinned_catalog"
+        ]
+      },
+      "scenarios": [
+        "triage"
+      ]
+    },
     {
       "method": "POST",
       "template": "/repos/{owner}/{repo}/issues/{issue_number}/comments",
@@ -30,21 +53,59 @@
           }
         ]
       ],
-      "evidence": ["pinned_catalog"],
+      "evidence": [
+        "pinned_catalog"
+      ],
       "scenarioEvidence": {
-        "triage-comment": ["pinned_catalog"]
+        "triage": [
+          "pinned_catalog"
+        ]
       },
-      "scenarios": ["triage-comment"]
+      "scenarios": [
+        "triage"
+      ]
+    },
+    {
+      "method": "POST",
+      "template": "/repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "alternatives": [
+        [
+          {
+            "permission": "issues",
+            "level": "write"
+          }
+        ],
+        [
+          {
+            "permission": "pull_requests",
+            "level": "write"
+          }
+        ]
+      ],
+      "evidence": [
+        "pinned_catalog"
+      ],
+      "scenarioEvidence": {
+        "triage": [
+          "pinned_catalog"
+        ]
+      },
+      "scenarios": [
+        "triage"
+      ]
     }
   ],
   "selectedPermissions": {
+    "contents": "read",
     "issues": "write"
   },
   "permissionFrontier": [
     {
+      "contents": "read",
       "issues": "write"
     },
     {
+      "contents": "read",
       "pull_requests": "write"
     }
   ],

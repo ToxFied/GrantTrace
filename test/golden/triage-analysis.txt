@@ -1,10 +1,10 @@
-GrantTrace
+GrantTrace analysis complete
 
-Scenario: triage-integration
-Observed: 4 GitHub REST operations
+Scenarios  triage-integration
+Requests   4
 
-Selected permission contract
+Permissions
   issues: write
 
-Coverage
-  This contract describes only GitHub REST operations observed in the selected scenarios.
+Covers only the GitHub REST requests these scenarios made.
+metadata: read comes with every GitHub App and is not listed.

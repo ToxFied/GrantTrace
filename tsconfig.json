@@ -10,6 +10,7 @@
     },
     "allowImportingTsExtensions": false,
     "verbatimModuleSyntax": true,
+    "resolveJsonModule": true,
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,

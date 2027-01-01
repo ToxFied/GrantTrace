@@ -46,10 +46,10 @@ variables through your shell, secret manager, or CI runner.
 
 ## Run one scenario
 
-GrantTrace injects its recorder into the restricted Node child, so standard
-global-`fetch` and Octokit traffic needs no source edit. A custom fetch
-implementation, transport, or runtime needs the
-[explicit fallback](/docs/instrument-octokit).
+GrantTrace loads the same recorder as `record` into the restricted Node child, so
+your code needs no change. Clients it
+[doesn't see](/docs/limitations#what-the-recorder-sees) need the
+[explicit adapter](/docs/instrument-octokit).
 
 ```bash title="Terminal"
 npx granttrace doctor

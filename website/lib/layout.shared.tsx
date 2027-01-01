@@ -2,7 +2,6 @@ import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
 import {
   appName,
   deploymentBasePath,
-  docsRoute,
   repositoryUrl,
 } from "./shared";
 
@@ -18,9 +17,6 @@ function Brand() {
         alt=""
       />
       <span className="tracking-[-0.02em]">{appName}</span>
-      <span className="rounded-md border bg-fd-secondary/70 px-1.5 py-0.5 font-mono text-[0.62rem] font-medium uppercase tracking-[0.12em] text-fd-muted-foreground">
-        docs
-      </span>
     </span>
   );
 }
@@ -29,7 +25,7 @@ export function baseOptions(): BaseLayoutProps {
   return {
     nav: {
       title: <Brand />,
-      url: docsRoute,
+      url: "/",
     },
     githubUrl: repositoryUrl,
   };

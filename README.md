@@ -1,286 +1,155 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ToxFied/GrantTrace/main/.github/assets/granttrace-hero-dark.svg">
-    <img src="https://raw.githubusercontent.com/ToxFied/GrantTrace/main/.github/assets/granttrace-hero-light.svg" width="760" alt="GrantTrace — Scenario-bound GitHub App REST permission contracts">
-  </picture>
-</h1>
+# GrantTrace
 
-<p align="center">
-  <a href="https://toxfied.github.io/GrantTrace/docs/"><strong>Documentation</strong></a>
-  · <a href="#see-it-work">Demo</a>
-  · <a href="#quickstart">Quickstart</a>
-  · <a href="https://toxfied.github.io/GrantTrace/docs/case-study/">Case study</a>
-  · <a href="https://toxfied.github.io/GrantTrace/docs/external-case-study/">Independent compatibility study</a>
-  · <a href="https://github.com/ToxFied/GrantTrace/blob/main/SUPPORT.md">Support</a>
-  · <a href="https://github.com/ToxFied/GrantTrace/blob/main/SECURITY.md">Security</a>
-</p>
+Find out which permissions your GitHub App really uses, from the tests you
+already have.
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/granttrace"><img src="https://img.shields.io/npm/v/granttrace?label=npm" alt="npm version"></a>
-  <a href="https://github.com/ToxFied/GrantTrace/actions/workflows/ci.yml"><img src="https://github.com/ToxFied/GrantTrace/actions/workflows/ci.yml/badge.svg?branch=main" alt="Offline verification status"></a>
-  <a href="https://github.com/ToxFied/GrantTrace/actions/workflows/security.yml"><img src="https://github.com/ToxFied/GrantTrace/actions/workflows/security.yml/badge.svg?branch=main" alt="Security analysis status"></a>
-  <code>Node.js 22+</code> <code>Beta</code> <code>MIT</code>
-</p>
+[Try it in the browser](https://toxfied.github.io/GrantTrace/) ·
+[Docs](https://toxfied.github.io/GrantTrace/docs/) ·
+[How it was built](https://toxfied.github.io/GrantTrace/docs/case-study/) ·
+[npm](https://www.npmjs.com/package/granttrace)
 
-**GrantTrace records which GitHub permissions each tested behavior actually
-uses, saves the evidence in your repository, and flags unexpected permission
-changes in code review.**
+[![npm version](https://img.shields.io/npm/v/granttrace?label=npm)](https://www.npmjs.com/package/granttrace)
+[![CI](https://github.com/ToxFied/GrantTrace/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ToxFied/GrantTrace/actions/workflows/ci.yml)
+[![Security](https://github.com/ToxFied/GrantTrace/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/ToxFied/GrantTrace/actions/workflows/security.yml)
 
-<p align="center">
-  <a href="https://toxfied.github.io/GrantTrace/media/granttrace-overview.mp4">
-    <img src="https://raw.githubusercontent.com/ToxFied/GrantTrace/main/.github/assets/granttrace-overview-poster.png" width="760" alt="Watch the 38-second GrantTrace overview: record a scenario, review a new permission, and inspect a saved recording">
-  </a>
-</p>
+<img src="https://raw.githubusercontent.com/ToxFied/GrantTrace/main/website/public/cli/02-check.png" width="690" alt="granttrace check reports that contents went from read to write because of PUT /repos/{owner}/{repo}/contents/{path}">
 
-## Project status
+GitHub's settings page lists what an App may do. It doesn't say which of those
+permissions the code uses, or which pull request made a new one necessary, so
+broad grants tend to stay forever.
 
-GrantTrace is an actively maintained public beta. See the
-[releases](https://github.com/ToxFied/GrantTrace/releases) and
-[changelog](CHANGELOG.md) for published changes. Before a stable release,
-CLI behavior, contract schemas, and supported route coverage may change; pin
-the package version and review the changelog when upgrading.
+GrantTrace runs your test command and watches the requests it sends to GitHub.
+It looks up what each one needs in GitHub's own REST reference, works out the
+smallest set of permissions that covers them all, and saves it with the reasons
+in `granttrace.lock.json`. When a pull request needs more access, CI fails and
+names the route responsible.
 
-For usage help and issue guidance, read [SUPPORT.md](SUPPORT.md). Report
-suspected vulnerabilities privately through [SECURITY.md](SECURITY.md).
+## Results on real projects
 
-GitHub shows what your app can access. Run a named test scenario and GrantTrace
-shows which behavior justifies that access. It observes supported GitHub REST
-operations, maps them to their required permissions, and writes a deterministic
-contract:
+These are the projects' own test suites at pinned commits, recorded without
+changing their code. For Renovate it is only the part that talks to GitHub, and
+for safe-settings the integration tests.
 
-```text
-scenario behavior → canonical REST routes → permission requirements
-                  → reviewable granttrace.lock.json
-```
+| Project | Requests | Routes | Permissions used | Not accounted for |
+| --- | ---: | ---: | --- | --- |
+| [all-contributors/app](https://github.com/all-contributors/app) | 151 | 9 | contents: write, pull_requests: write | none |
+| [electron/clerk](https://github.com/electron/clerk) | 166 | 6 | pull_requests: write, statuses: write | none |
+| [electron/trop](https://github.com/electron/trop) | 283 | 9 | checks: write, contents: read, issues: write | none |
+| [github/safe-settings](https://github.com/github/safe-settings) | 472 | 44 | actions: read, actions_variables: write, administration: write, checks: write, contents: write, environments: write, members: read, organization_custom_org_roles: read, pull_requests: write | undocumented paths |
+| [googleapis/release-please](https://github.com/googleapis/release-please) | 90 | 13 | contents: write, pull_requests: write | GraphQL |
+| [release-drafter/release-drafter](https://github.com/release-drafter/release-drafter) | 218 | 20 | contents: write, issues: read, pull_requests: write | GraphQL, release asset upload |
+| [renovatebot/renovate](https://github.com/renovatebot/renovate) | 1,124 | 38 | administration: write, checks: read, contents: write, emails: read, issues: write, pull_requests: write, statuses: write, vulnerability_alerts: read | GraphQL, undocumented paths |
+| [repository-settings/app](https://github.com/repository-settings/app) | 175 | 35 | actions: read, administration: write, contents: read, issues: write, members: read | none |
+| [semantic-release/github](https://github.com/semantic-release/github) | 393 | 11 | contents: write, issues: write, pull_requests: read | GraphQL |
+| [wip/app](https://github.com/wip/app) | 262 | 8 | checks: write, contents: read, pull_requests: read | none |
 
-Commit that contract. On the next pull request, GrantTrace shows whether the
-application added access, removed coverage, changed evidence, or moved a route
-between scenarios. Permission drift becomes a code-review decision instead of
-a settings-page guess.
+Comparing four of them with the permissions their repository asks for found
+something in each:
 
-**Scope:** GrantTrace proves only the permissions demonstrated by the named,
-recorded scenarios. It does not certify untested paths or whole-application
-least privilege.
+- **all-contributors** grants `issues: write`. Its suite never needs more than
+  `issues: read`, and only because the App subscribes to `issue_comment`.
+- **WIP** subscribes to `merge_group` but doesn't list `merge_queues: read`,
+  which GitHub's docs require for that event.
+- **safe-settings**, GitHub's own App, asks for 17 permissions besides
+  `metadata: read`. Its integration tests and webhooks account for 10 of them, and
+  for three of those at a lower level than granted. The other seven may be used by
+  code those tests don't reach, so that is where a review should start.
+- **Renovate** documents `checks: write` for self-hosted Apps. Its tests only read
+  check runs, and nothing in the source at that commit writes one.
 
-## See it work
+[`case-studies/`](https://github.com/ToxFied/GrantTrace/tree/main/case-studies)
+has the commits, the commands and a script that repeats all of it.
 
-```bash
-pnpm exec granttrace record issue-triage -- \
-  pnpm test -- issue-triage
-```
+## Quick start
 
-```text
-GrantTrace contract review required
-
-New permission
-  issues: write
-
-Observed in
-  Route      POST /repos/{owner}/{repo}/issues/{issue_number}/comments
-  Scenarios  issue-triage
-  Evidence   Pinned permission catalog
-```
-
-Review the diff, accept it locally, and commit `granttrace.lock.json`.
-CI re-records the scenario and runs `granttrace check`. An intentional change
-gets a normal Git review; an unexplained change blocks.
-
-The [complete triage-bot example](https://github.com/ToxFied/GrantTrace/tree/main/examples/triage-bot) includes its
-application code, test, scenario, expected output, and committed contract.
-
-## Why it is different
-
-- **Behavior-backed:** contracts come from named scenarios, not a static guess
-  about every path the program might take.
-- **Reviewable:** routes retain scenario attribution and evidence provenance,
-  so a coverage change cannot masquerade as a permission change.
-- **Deterministic:** the lock contains no timestamps, commands, local paths,
-  repository names, resource IDs, or credentials.
-- **Exact alternatives:** GitHub permission AND/OR requirements remain intact;
-  they are not flattened into an overbroad list.
-- **Fail-closed:** unknown routes, malformed evidence, API mismatches, and
-  runtime/catalog contradictions block acceptance.
-- **Proof-capable:** an optional live mode can rerun one accepted scenario with
-  an exactly scoped installation token against a disposable repository.
-
-## Quickstart
-
-### Requirements
-
-- Node.js 22 or newer
-- npm or pnpm
-- a repeatable Node.js scenario that exercises GitHub REST behavior
-
-### Install
+You need Node.js 22.15 or newer and a test or script that calls GitHub. Mocked
+responses are fine.
 
 ```bash
-pnpm add --save-dev granttrace@beta
-# or: npm install --save-dev granttrace@beta
+npm install --save-dev granttrace@beta
+
+npx granttrace record triage -- npm test    # run, review, accept
+npx granttrace audit app.yml                # compare with what the App is granted
 ```
 
-GrantTrace is now [available directly from npm](https://www.npmjs.com/package/granttrace).
-The commands below use pnpm; with npm, replace `pnpm exec granttrace` with
-`npx granttrace`.
-
-When working inside this repository, use `pnpm granttrace` instead of
-`pnpm exec granttrace`.
-
-### 1. Record
+`record` shows what it found and asks before it writes
+`granttrace.lock.json`. Commit that file. In CI, record again and compare:
 
 ```bash
-pnpm exec granttrace record issue-triage -- \
-  pnpm test -- issue-triage
+npx granttrace record triage --no-review -- npm test
+npx granttrace check
 ```
 
-For the standard path, GrantTrace injects its recorder into the Node child. It
-observes supported requests through global `fetch`, including standard Octokit
-clients. Responses are eligible for automatic runtime-header evidence only
-when the request targets exactly `https://api.github.com`; off-origin traffic
-is ignored. A known GitHub route without that header can still use the pinned
-official-docs catalog.
+If your tests talk to a local server instead of `api.github.com`, add
+`--api-url http://localhost:3000` to `record`.
 
-Custom transports and advanced Octokit composition use the
-[explicit adapter](https://toxfied.github.io/GrantTrace/docs/instrument-octokit/).
+`check` exits 6 when the contract changed. It never accepts anything in CI.
 
-### 2. Review and accept
+`explain` answers a single question without any setup:
 
-Interactive recording explains the exact contract diff and asks before
-accepting. The default is no. You can also separate the steps:
+```console
+$ npx granttrace explain issues.createComment
+POST /repos/{owner}/{repo}/issues/{issue_number}/comments
+
+  Needs    issues: write or pull_requests: write
+  Token    installation token
+  Octokit  octokit.rest.issues.createComment
+```
+
+## How it works
+
+1. **Record.** A preload in the test process sees requests made with `fetch`,
+   Octokit, axios, got and anything else built on `node:http`. It
+   sits above nock and msw, so mocked requests count too, and it never changes a
+   request or a response.
+2. **Match.** Each URL becomes a route template such as
+   `GET /repos/{owner}/{repo}/pulls`. The concrete URL is dropped in memory, so
+   no owner, repository, ID or token is ever written down.
+3. **Look up.** The catalog covers all 1,307 routes in GitHub's REST reference
+   and 78 webhook events, generated from
+   [`github/docs`](https://github.com/github/docs) at a pinned commit. If GitHub
+   sends its `X-Accepted-GitHub-Permissions` header, both sources have to agree.
+4. **Solve.** Some routes accept one of several permissions. GrantTrace keeps
+   every minimal combination and picks the one with the fewest writes. You can
+   [choose another](https://toxfied.github.io/GrantTrace/docs/cli-reference/#frontier).
+5. **Compare.** The lockfile has no timestamps or machine details, so the same
+   tests always produce the same bytes and a diff always means something.
+
+Property tests compare the solver with a brute-force search and the router with a
+naive matcher, then run the solver on random sets of GitHub's real routes. The
+[case study](https://toxfied.github.io/GrantTrace/docs/case-study/) covers the
+decisions and the bugs that changed them.
+
+There is also an optional
+[live proof](https://toxfied.github.io/GrantTrace/docs/live-proof/). It reruns a
+scenario against a throwaway repository with a token that has only the recorded
+permissions.
+
+## What it can't tell you
+
+- Code that no test runs. A permission missing from the contract may still be
+  needed in production.
+- GraphQL. GitHub publishes no permission data for it, so GrantTrace reports
+  the request as unknown and fails until someone accepts it.
+- GitHub Enterprise Server, `GITHUB_TOKEN` in Actions, and personal access
+  tokens.
+- A `fetch` your test replaced by hand, unless Octokit is what calls it. Mocks
+  made with nock or msw always work.
+
+[Limitations](https://toxfied.github.io/GrantTrace/docs/limitations/) has the
+full list.
+
+## Development
 
 ```bash
-pnpm exec granttrace check
-pnpm exec granttrace check --accept
+corepack enable
+pnpm install --frozen-lockfile
+pnpm verify                                 # types, lint, tests, build
+pnpm granttrace explain issues.createComment
 ```
 
-Noninteractive runs never accept. Commit `granttrace.lock.json`; keep
-`.granttrace/` local and ignored.
+[CONTRIBUTING.md](https://github.com/ToxFied/GrantTrace/blob/main/CONTRIBUTING.md)
+has the rules for changes. Report vulnerabilities through
+[SECURITY.md](https://github.com/ToxFied/GrantTrace/blob/main/SECURITY.md).
 
-### 3. Check in CI
-
-```bash
-pnpm exec granttrace record --no-review issue-triage -- \
-  pnpm test -- issue-triage
-pnpm exec granttrace check
-```
-
-Use `--no-review` only when a final aggregate `check` is guaranteed. Never
-mutate the accepted contract in CI; GrantTrace refuses `check --accept`,
-`frontier select`, and `keep add/remove` when `CI` is enabled. Use
-`--format json` for machine-readable results or `--format markdown` for PR-ready
-output. GitHub Actions summaries are appended only with the explicit
-`--github-step-summary` flag.
-
-Structured output omits free-form manual-keep reasons, scenario names,
-concrete URLs and paths, errors, and credentials. It intentionally emits
-permission identifiers as contract data, including user-supplied manual-keep
-keys. Use real GitHub permission names; never encode identities or secrets in
-a permission name.
-
-## How the contract is built
-
-1. The managed child records safe route templates, never concrete URLs.
-2. GrantTrace compares eligible runtime evidence with a versioned 49-route
-   catalog reviewed against GitHub's REST documentation.
-3. It retains every nondominated sufficient permission assignment.
-4. A documented risk policy selects the default assignment for the lock.
-5. Later recordings produce permission, route, evidence, and attribution
-   diffs against that accepted state.
-
-When the frontier contains more than one complete assignment, review it and
-choose a different policy explicitly if appropriate:
-
-```bash
-pnpm exec granttrace frontier list
-pnpm exec granttrace frontier select 2
-```
-
-The selection changes only `selectedPermissions` in the committed contract.
-Later checks preserve it while it remains in the recomputed frontier. If new
-evidence invalidates it, `check` proposes the existing deterministic default
-as a normal blocking diff; it never changes or accepts the contract silently.
-
-GitHub's mandatory `metadata:read` is reported separately from access selected
-by a scenario. Intentional unobserved access can be retained as a
-[manual keep](https://toxfied.github.io/GrantTrace/docs/manual-keeps/) with a committed human reason; GrantTrace
-never labels a keep as observed or necessary.
-
-## Optional live proof
-
-`prove` is deliberately separate from the normal offline workflow:
-
-```bash
-pnpm exec granttrace doctor
-pnpm exec granttrace prove issue-triage -- \
-  pnpm test -- issue-triage
-```
-
-Use only a dedicated disposable GitHub App installation and repository.
-GrantTrace requests the scenario permissions plus documented keeps, verifies
-the effective token scope, reproduces the accepted scenario, runs applicable
-negative controls, and reports cleanup separately. Its explicit strength is
-limited to restricted-scope reproduction when no selected permission has an
-applicable control, partially tested permission-name necessity when controls
-remove only some selected permission names, or tested permission-name
-necessity when they remove every selected permission name. These controls do
-not prove write-vs-read access-level minimality. Failed and incomplete runs
-establish no proof-strength claim.
-
-Proof reports identify a clean checkout by its HEAD commit. If the index or
-worktree is dirty—or Git provenance is unavailable—`sourceCommit` is `null`;
-the report never attributes modified source to the last commit.
-
-Read [safe live setup](https://toxfied.github.io/GrantTrace/docs/live-setup/) before configuring credentials.
-
-## Boundaries
-
-GrantTrace currently supports GitHub.com REST API `2026-03-10` and a curated
-49-route catalog. It does not support GraphQL, GitHub Enterprise Server,
-Actions `GITHUB_TOKEN`, OAuth Apps, personal access tokens, Git transport,
-webhook inference, or static whole-program analysis.
-
-Automatic recording covers Node global-`fetch` traffic only. A passing check
-does not say unexecuted code is safe, and a permission absent from the contract
-is not automatically safe to remove from an existing production App.
-
-Live proof is Unix-only because GrantTrace must verify descendant-process
-cleanup. Recording can launch a command on Windows, but GrantTrace reports
-cleanup failure because it cannot verify descendants after the command exits.
-Checking, analysis, and contract review remain supported.
-
-## Security and privacy
-
-Contracts and observations intentionally exclude raw URLs, query strings,
-bodies, headers, errors, commands, tokens, keys, owners, repositories, and
-resource IDs. Local state uses bounded reads, strict schemas, private modes,
-ownership checks where available, atomic writes, and symlink defenses.
-
-The scenario itself is trusted code. Recording is instrumentation, not an OS
-sandbox. Live proof isolates broker credentials but gives the child a
-short-lived installation token it can use or print.
-
-## Documentation
-
-| Guide                                                                           | Use it for                                    |
-| ------------------------------------------------------------------------------- | --------------------------------------------- |
-| [Getting started](https://toxfied.github.io/GrantTrace/docs/getting-started/)   | First contract from install to commit         |
-| [How it works](https://toxfied.github.io/GrantTrace/docs/how-it-works/)         | Evidence, solving, and claim boundary         |
-| [Engineering case study](https://toxfied.github.io/GrantTrace/docs/case-study/) | Architecture and design tradeoffs             |
-| [Independent compatibility study](https://toxfied.github.io/GrantTrace/docs/external-case-study/) | Source-pinned and mocked-runtime external App evidence |
-| [CI](https://toxfied.github.io/GrantTrace/docs/ci/)                             | Reproducing scenarios without auto-acceptance |
-| [Live proof](https://toxfied.github.io/GrantTrace/docs/live-proof/)             | Optional restricted-token verification        |
-| [Measured assurance](https://toxfied.github.io/GrantTrace/docs/assurance/)      | Oracle checks, coverage floors, and benchmarks |
-| [Protocol](https://toxfied.github.io/GrantTrace/docs/protocol/)                 | Normative contract semantics                  |
-| [Threat model](https://toxfied.github.io/GrantTrace/docs/threat-model/)         | Assets, trust boundaries, and residual risk   |
-| [Limitations](https://toxfied.github.io/GrantTrace/docs/limitations/)           | Exact unsupported behavior                    |
-
-## Contributing
-
-Small, evidence-backed contributions are welcome. Start with
-[CONTRIBUTING.md](https://github.com/ToxFied/GrantTrace/blob/main/CONTRIBUTING.md). Catalog changes require official GitHub
-documentation for the pinned API version. The repository verifies strict
-types, deterministic output, security tests, package contents, leakage, and
-clean package consumers across Linux, macOS, and Windows.
-
-## License
-
-[MIT](LICENSE)
+[MIT](https://github.com/ToxFied/GrantTrace/blob/main/LICENSE)

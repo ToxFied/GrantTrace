@@ -1,30 +1,35 @@
 ---
 title: Measured assurance
-description: Reproduce solver and route correctness checks, coverage floors, and bounded local benchmarks.
+description: How the solver, router and catalog are checked, and how to rerun it.
 ---
 
-GrantTrace treats correctness evidence and performance measurements as two
-different workflows. Correctness is deterministic and enforced in the normal
-test suite. Benchmarks are opt-in diagnostics whose timings depend on the
-machine and runtime.
+A wrong permission looks the same as a right one, so the parts that decide them
+get more than example tests.
 
-## Correctness and oracle checks
+## Independent checks
 
 ```bash title="Terminal"
 pnpm test:assurance
 ```
 
-The focused suite uses fast-check with a fixed seed and explicit run counts. It
-enumerates every assignment in a small permission lattice and compares the
-solver's selected assignment and nondominated frontier with an independent
-brute-force oracle. It also generates bounded route catalogs and request URLs,
-then compares parsing, matching, specificity, ambiguity, and fail-closed
-behavior with a straightforward reference matcher. The oracle reimplements
-level ordering, dominance, URL parsing, and template matching; it does not use
-the production helpers that implement those decisions.
+These tests use [fast-check](https://fast-check.dev/) with fixed seeds.
 
-These property tests also run under `pnpm test` and `pnpm test:coverage`; the
-focused command is only a faster way to reproduce this assurance layer.
+- **Solver against brute force.** On small random inputs, every possible
+  assignment is enumerated and the results must match the solver's. The checker
+  has its own idea of ordering and dominance and shares no code with the solver.
+- **Solver on GitHub's real routes.** For random sets of them, each answer must be
+  sufficient, and lowering any one permission must break it. Request order must
+  not matter.
+- **Router against a naive matcher.** The matcher tries every way to split a path
+  over a template.
+
+An earlier matcher shared a wrong assumption with the router and passed for that
+reason. [How it was built](/docs/case-study#the-bug-the-tests-agreed-with) has the
+story.
+
+The catalog is checked against 49 routes that were reviewed by hand before it was
+generated, and [ten real projects](https://github.com/ToxFied/GrantTrace/tree/main/case-studies)
+are recorded at pinned commits.
 
 ## Per-file coverage floors
 
@@ -32,11 +37,8 @@ focused command is only a faster way to reproduce this assurance layer.
 pnpm test:coverage
 ```
 
-Vitest's V8 provider enforces the existing repository-wide thresholds. Under
-the pinned Vitest 4.1 [glob-threshold syntax](https://v4.vitest.dev/config/coverage#coverage-thresholds-glob-pattern),
-one threshold object applies to the files matched by that pattern. The config
-therefore gives each critical file its own singleton threshold entry so high
-coverage elsewhere cannot hide a critical file with weak coverage:
+Each critical file has its own threshold in `vitest.config.ts`, so high coverage
+elsewhere can't hide a weak spot:
 
 | Scope | Branches | Functions | Lines | Statements |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,10 +57,6 @@ Install the repository's frozen dependencies, then run the opt-in benchmark:
 ```bash title="Terminal"
 pnpm benchmark
 ```
-
-The benchmark file is discovered through Vitest 4's separate
-[`benchmark.include`](https://v4.vitest.dev/config/benchmark#benchmark-include)
-configuration, while normal tests still include only `*.test.ts` files.
 
 The benchmark uses fixed synthetic inputs and fixed iteration counts:
 
@@ -81,6 +79,4 @@ pnpm exec vitest bench --run --outputJson before.json
 pnpm exec vitest bench --run --compare before.json
 ```
 
-Do not present a single local timing as a project guarantee. The checked-in
-snapshot records its date, source commit, host, runtime, workload, results, and
-limitations; it is not an SLA, a CI threshold, or a cross-host comparison.
+A local timing says nothing about another machine, so none are published here.

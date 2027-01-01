@@ -63,83 +63,52 @@ function styledWriter(
   };
 }
 
-/** Applies restrained ANSI styling only to stable human-readable CLI lines. */
-export function styleCliOutput(value: string): string {
-  const reset = "\u001b[0m";
-  const bold = "\u001b[1m";
-  const cyan = "\u001b[36m";
-  const green = "\u001b[32m";
-  const red = "\u001b[31m";
-  const yellow = "\u001b[33m";
+const ANSI = {
+  bold: "\u001b[1m",
+  dim: "\u001b[2m",
+  red: "\u001b[31m",
+  green: "\u001b[32m",
+  yellow: "\u001b[33m",
+  reset: "\u001b[0m",
+} as const;
 
+/**
+ * Colors finished plain text, so renderers and tests never see escape codes.
+ * Titles carry the outcome, headings start at column 0, changes carry a sign.
+ */
+export function styleCliOutput(value: string): string {
   return value
     .split("\n")
     .map((line) => {
-      if (line === "") {
-        return line;
-      }
-      if (
-        /^GrantTrace .* (passed|accepted|complete|started|initialized)$/u.test(
-          line,
-        ) ||
-        line === "GrantTrace initialized" ||
-        line === "GrantTrace is ready for local recording"
-      ) {
-        return `${bold}${green}${line}${reset}`;
-      }
-      if (
-        /^GrantTrace .* (failed|blocked|interrupted|timed out|not found)$/u.test(
-          line,
-        )
-      ) {
-        return `${bold}${red}${line}${reset}`;
-      }
-      if (
-        line === "GrantTrace contract review required" ||
-        line === "Not accepted" ||
-        line === "Analysis blocked"
-      ) {
-        return `${bold}${yellow}${line}${reset}`;
-      }
-      if (
-        [
-          "Changes",
-          "Decision",
-          "Next",
-          "Coverage",
-          "Observed in",
-          "Did you mean",
-          "New permission",
-          "Permission escalation",
-          "No longer observed",
-          "Observed access reduced",
-          "Scenario added",
-          "Scenario removed",
-          "Route added",
-          "Route removed",
-          "Scenario attribution added",
-          "Scenario attribution removed",
-          "Scenario evidence provenance changed",
-          "Route evidence changed",
-          "Selected permission contract",
-          "Observed permission contract",
-          "Mandatory GitHub baseline (not selected or manually kept)",
-        ].includes(line)
-      ) {
-        return `${bold}${cyan}${line}${reset}`;
-      }
-      if (line.startsWith("Changes  ")) {
-        return `${bold}${cyan}${line}${reset}`;
-      }
-      if (/^  [\w-]+: (read|write)$/.test(line)) {
-        return `${green}${line}${reset}`;
-      }
-      if (line.startsWith("  granttrace ")) {
-        return `${bold}${line}${reset}`;
-      }
-      return line;
+      const style = lineStyle(line);
+      return style === "" ? line : `${style}${line}${ANSI.reset}`;
     })
     .join("\n");
+}
+
+function lineStyle(line: string): string {
+  const { bold, dim, green, red, yellow } = ANSI;
+  if (/^GrantTrace\b/u.test(line)) {
+    if (/ (?:failed|blocked|interrupted|timed out|not found)$/u.test(line)) {
+      return bold + red;
+    }
+    if (/ required$/u.test(line)) {
+      return bold + yellow;
+    }
+    return / (?:passed|accepted|complete|initialized|recording)$/u.test(line)
+      ? bold + green
+      : bold;
+  }
+  if (/^  [+~-] /u.test(line)) {
+    return { "+": green, "~": yellow, "-": red }[line[2] as "+" | "-" | "~"];
+  }
+  if (/^      [A-Z]+ +\//u.test(line) || /^(?:Covers only|metadata: read comes)/u.test(line)) {
+    return dim;
+  }
+  if (/^  granttrace /u.test(line) || /^[A-Z][A-Za-z ()-]+$/u.test(line)) {
+    return bold;
+  }
+  return "";
 }
 
 async function confirmInTerminal(
@@ -152,7 +121,7 @@ async function confirmInTerminal(
   });
   try {
     const styledQuestion = color
-      ? `\u001b[1m\u001b[36m${question}\u001b[0m`
+      ? `${ANSI.bold}${question}${ANSI.reset}`
       : question;
     const answer = (await prompt.question(styledQuestion)).trim().toLowerCase();
     return answer === "y" || answer === "yes";

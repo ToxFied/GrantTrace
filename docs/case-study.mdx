@@ -1,194 +1,157 @@
 ---
-title: Engineering case study
-description: How GrantTrace turns runtime behavior into a reviewable GitHub App permission contract.
+title: How it was built
+description: The decisions behind GrantTrace, and the bugs that changed them.
 ---
 
-## The product problem
+A GitHub App asks for permissions once, at install time, and then keeps them.
+GitHub shows the list, but nothing ties an entry to code. Removing
+`checks: write` means reading the whole App and hoping, so most people leave it.
 
-GitHub App permissions are easy to add and difficult to justify later. An App
-may need `issues: write` for one workflow, but its settings page cannot show
-which behavior depends on that grant, whether a pull request changed the need,
-or whether a broad permission survives only because nobody is confident enough
-to remove it.
+The tests already know. They call the routes the App calls. GrantTrace watches
+them and turns the requests into a list that can be reviewed like code.
 
-Static source scanning is a poor fit for this problem. Routes may be assembled
-through Octokit, permission requirements can contain alternatives, and the
-presence of a code path does not prove a real scenario reaches it.
+## Watch the tests, don't scan the source
 
-GrantTrace reframes the problem as a contract review:
+A scanner sees every route in the code, including dead ones, and misses the ones
+built at run time. A test run shows what was really sent, and gives each
+permission a reason: this scenario made this request.
 
-> For these named scenarios, which GitHub REST routes were exercised, and what
-> permission assignments satisfy their documented requirements?
+The cost is coverage. Code that no test runs stays invisible, and GrantTrace says
+so under every result. The [playground](https://toxfied.github.io/GrantTrace/)
+does read source text, because a browser can't run a test suite. It is labeled as
+the rougher of the two.
 
-The result is deliberately narrower than “least privilege for the entire App.”
-That narrower claim can be reproduced, diffed, and defended.
+## Recording without changing the app
 
-## The user workflow
+The first version wrapped the global `fetch`. It worked on its own examples and
+then recorded nothing from real projects. Their tests replace `fetch` after the
+recorder has loaded, pass a fake one to Octokit, or use a client that never
+touches `fetch`.
 
-```text
-record a named scenario
-        ↓
-review permission + coverage changes
-        ↓
-commit granttrace.lock.json
-        ↓
-reproduce and check it in CI
-        ↓
-optionally prove one scenario with a restricted live token
-```
+The recorder now listens in three places:
 
-The key product decision is making acceptance human-controlled. A CI job can
-detect change, but it cannot approve new access. Noninteractive execution never
-updates the accepted contract.
+- It wraps the global `fetch`.
+- It rewrites one call in `@octokit/request` as Node loads that file, so
+  whichever `fetch` Octokit ends up with is recorded. If a future release moves
+  that line, nothing is rewritten and the other two still work. Jest, Vitest and
+  tsx load modules without asking Node, so their compile step is covered too.
+- It subscribes to Node's diagnostics channel for `node:http`, which covers axios,
+  got and nock.
 
-## Architecture
+An async context marks a request that is already being recorded, so one that passes
+through two of these counts once. The recorder adds no headers and changes no
+response. It throws in one case, when an observation can't be saved, because a
+recording with a hole in it looks complete and isn't.
 
-```mermaid
-flowchart LR
-  S["Named test scenario"] --> C["Managed Node child"]
-  C --> R["REST recorder"]
-  R --> O["Safe local observations"]
-  O --> E["Evidence resolver"]
-  K["Pinned GitHub Docs catalog"] --> E
-  E --> P["Permission frontier solver"]
-  P --> D["Human-readable diff"]
-  P --> L["granttrace.lock.json"]
-  L --> CI["Deterministic CI check"]
+Requests that nobody waits for made such holes. A test can send one and finish,
+and then the test runner kills its worker. The recorder used to write a request
+down when its answer arrived, so that one was lost. Now it makes a note before the
+request goes out, and `record` adds every note that never got its answer.
 
-  L -. optional .-> V["Live-proof preflight"]
-  B["Credential-isolated token broker"] --> V
-  V --> T["Exactly scoped installation token"]
-  T --> C2["One accepted scenario"]
-  C2 --> N["Reproduction + negative controls"]
-  N --> Q["Ephemeral proof report"]
-```
+## Use all of GitHub's data
 
-The recorder keeps only a canonical method and route template, status, safe
-permission requirement, evidence label, and blocking finding. Concrete URLs,
-query strings, bodies, headers, credentials, repository names, resource IDs,
-commands, and timestamps do not enter the contract.
+The catalog began as 49 routes checked by hand. Most real suites call something
+else within a few requests, and one unknown route blocked the whole result.
 
-Automatic capture is intentionally origin-bound. Only requests to exactly
-`https://api.github.com` are observed, and only their responses can contribute
-runtime permission-header evidence. Off-origin responses are ignored even when
-they imitate GitHub's header. A recognized GitHub route with no runtime header
-can still resolve through the pinned catalog.
+GitHub publishes its permission data in two forms. The easy one is a flat list
+with a row per permission, and it loses the difference between "needs both" and
+"either works". The other, behind the REST reference pages, keeps it. GrantTrace
+generates its catalog from the second. All 49 hand-checked routes became a test,
+and the generated data agrees with each of them.
 
-## Decision 1: dynamic, scenario-bound evidence
+Generating it turned up cases that a hand-picked list had avoided. Some requests
+need a permission only when they touch a workflow file. Some routes have no
+published permissions. Some can't be called by an App at all. Each has its own
+[treatment](/docs/catalog), because treating any of them as "needs nothing" would
+produce a contract that is wrong and looks fine.
 
-**Choice:** observe behavior from named integration scenarios.
+## Choosing between permission sets
 
-**Why:** the output maps to something a reviewer understands: “the triage
-scenario exercised this route.” Route-to-scenario attribution also exposes
-coverage removal, which a permission-only list would hide.
+Commenting on an issue takes `issues: write` or `pull_requests: write`. A single
+route like that is easy. With dozens, the choices interact, because a permission
+picked for one route may already cover another.
 
-**Tradeoff:** unexecuted paths are invisible. GrantTrace treats that as a
-published boundary, not a detail to smooth over. Teams still need meaningful
-scenario coverage and cannot infer that an absent permission is safe to remove
-from production.
+Each requirement is an OR of ANDs. Routes with only one answer go first, because
+they often settle others. For the rest, the solver builds up combinations route by
+route and drops any that another one beats. That keeps the search small enough to
+solve all of GitHub's documented routes at once. The result is the full set of
+minimal answers. GrantTrace picks one by a fixed rule and lets a reviewer choose
+another.
 
-## Decision 2: two evidence sources that must agree
+## The bug the tests agreed with
 
-**Choice:** resolve requirements from GitHub's accepted-permissions response
-header and a versioned catalog reviewed against official documentation.
-
-Runtime evidence is eligible only from `api.github.com`. When the header and
-catalog both exist, their canonical permission expressions must agree. A
-malformed header or disagreement blocks instead of choosing the more
-convenient source. A known route may use catalog-only evidence when GitHub does
-not return the header.
-
-**Tradeoff:** the catalog covers 49 curated routes rather than pretending to
-cover the entire REST API. New routes require evidence-backed maintenance, but
-unknown behavior cannot silently produce a false contract.
-
-## Decision 3: preserve permission alternatives
-
-GitHub requirements are not always a flat list. A route may accept:
+Git refs can contain slashes, so the router let `{ref}` match several path
+segments. It also assumed that a parameter like that ends the path. So this
+request:
 
 ```text
-issues=write OR pull_requests=write
+GET /repos/acme/api/commits/main/check-runs
 ```
 
-Flattening that into two required permissions would overgrant. GrantTrace
-models requirements in disjunctive normal form, computes every nondominated
-sufficient assignment, and stores that frontier. A stable risk policy chooses
-one default by preferring fewer writes, lower total access, fewer distinct
-permissions, and then lexical order.
+was matched as "get the commit called `main/check-runs`". It was recorded as
+`contents: read` when it needs `checks: read`. No error, just a wrong answer in
+the one place the tool has to be right.
 
-**Tradeoff:** the selected result is a documented policy choice, not a claim
-that every alternative is objectively worse. Keeping the frontier makes that
-judgment inspectable. Reviewers can explicitly commit another complete
-candidate with `granttrace frontier select NUMBER`; later checks preserve it
-while it remains valid and require review before any fallback is accepted.
+There was a property test for the router. It compared the router with a second,
+simpler matcher over random catalogs and URLs, and it passed. The simple matcher
+had been written from the same assumption.
 
-## Decision 4: deterministic, identity-free artifacts
+Both were rewritten. The router is now a table that prefers literal segments over
+parameters. The matcher in the test tries every way to split the path, knowing
+nothing about the table. An independent check is worth little if it copies the
+assumption it is supposed to test.
 
-The lock is useful only if its diffs mean something. Serialization therefore
-uses canonical ordering and omits machine- and run-specific values. Scenario
-recordings replace their prior successful local observations atomically;
-failed, interrupted, or empty runs do not erase good evidence.
+## Checking against real projects
 
-**Tradeoff:** the contract cannot tell a reviewer which source line made a
-call. It stores stable scenario and route identity instead, avoiding local
-paths and brittle stack information.
+The last step was to run it on code written by other people. Ten open source
+projects are [recorded at pinned commits](https://github.com/ToxFied/GrantTrace/tree/main/case-studies),
+over 3,300 requests in total, with no changes to their code.
 
-## Decision 5: separate offline review from live proof
+That found most of what the unit tests had missed:
 
-Normal recording and CI do not need App broker credentials. Optional `prove`
-first validates the accepted contract and catalog, then asks a broker that
-isolates credentials for one repository-scoped token containing only the
-scenario's selected permissions, manual keeps, and GitHub's mandatory
-`metadata:read`.
+- Octokit's App login exchanges a token before the first call. That route was
+  missing from the catalog, so recording any App that logs in was blocked.
+- Following a pagination link leads to `/repositories/{id}/...`, an address GitHub
+  uses and doesn't document.
+- The audit told WIP to add `contents: read`, although WIP has `single_file`
+  access to the one file it reads.
+- The audit wanted to remove permissions that webhook subscriptions need.
+- semantic-release tests against `https://api.github.local`. GrantTrace recorded 1
+  request, skipped 392 and said nothing. It now names a host it skips, and
+  `--api-url` records it.
+- Renovate's suite showed about 500 requests and almost no `POST`. Its HTTP client, got,
+  can finish sending a body after the mock has answered, and Node then announces
+  the request too late. Listening for its creation instead found over 1,100.
 
-The proof child never receives the App private key or broker identifiers.
-Applicable negative controls try the same behavior without a relevant
-permission, and mutation cleanup is a separate terminal result.
+It also produced results worth having. The `app.yml` of all-contributors grants
+`issues: write` where `issues: read` covers the suite. WIP's subscribes to
+`merge_group` without listing the permission GitHub requires for it. Renovate's
+documentation asks for `checks: write`, and its code only reads checks.
 
-**Tradeoff:** proof is intentionally operationally expensive and currently
-Unix-only. It requires a dedicated disposable App and repository, and its
-negative-control library is small. That is preferable to making a convenient
-but unsafe production-proof promise.
+## Files that other people read
 
-## Honest provenance
+The lockfile goes into public repositories, so it can't leak anything. The
+recorder keeps the route template, the status and the requirement. Owner names,
+repository names, IDs, URLs, headers and bodies are dropped in memory.
+Redaction would have to recognize a secret first, and dropping everything else
+doesn't.
 
-A proof report includes `sourceCommit` only when Git reports a clean index and
-worktree. If the source is modified, untracked, not in a Git checkout, or Git
-is unavailable, the field is `null`. This avoids attributing a result from
-changed code to the last commit.
+It is also deterministic. The same tests give the same bytes on any machine, so
+a diff in review always means something changed.
 
-The report remains ephemeral and identity-free. It establishes the inputs that
-GrantTrace could safely bind, not a signed supply-chain attestation.
+Accepting a contract takes a person. CI can report a change but has no way to
+approve it.
 
-## Defensive engineering
+## Proving it for real
 
-Security-sensitive boundaries receive more scrutiny than ordinary CLI
-plumbing:
+Documentation can be wrong, so there is an optional
+[live proof](/docs/live-proof). It creates an installation token with only the
+recorded permissions, limited to one throwaway repository, and runs the scenario
+with it. For two issue-comment routes it also tries again without the permission
+and expects GitHub to refuse.
 
-- strict, bounded schemas reject rich or unexpected input;
-- local managed files reject symlinks and unsafe ownership or modes;
-- writes use private temporary siblings and atomic rename;
-- child commands use argument arrays without a shell;
-- interruption and timeout cannot turn partial evidence into acceptance;
-- credentials never enter CLI arguments or the proof child; and
-- package and tracked-file leakage scans look for sensitive residue.
+The App's private key stays in the parent process. The test sees only the
+short-lived token.
 
-The repository backs those choices with unit, integration, property,
-regression, deterministic golden, concurrency, package-consumer, and
-cross-platform checks.
-
-## What this demonstrates
-
-GrantTrace is a case study in making security tooling legible to product teams:
-
-- start with a claim narrow enough to prove;
-- preserve uncertainty instead of silently resolving it;
-- turn security changes into a familiar Git review;
-- distinguish retained access from tested permission-name removal; and
-- keep the high-risk live workflow optional and explicitly bounded.
-
-The first independent compatibility study now uses the source-pinned
-[All Contributors Bot](/docs/external-case-study/). It identifies
-which routes already resolve, which routes block a complete replay, and one
-permission assumption worth reviewing. Maintainer feedback remains a separate,
-explicitly unverified milestone; it is not inferred from public source code.
+It is slow to set up and covers few routes, so it stays optional, and its report
+says exactly which of those checks ran.

@@ -1,5 +1,5 @@
 import { stat } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 
 export async function npmInvocation() {
   const executableDirectory = dirname(process.execPath);
@@ -14,6 +14,12 @@ export async function npmInvocation() {
       "bin",
       "npm-cli.js",
     ),
+    // Homebrew installs npm outside Node's own prefix.
+    ...(process.env.PATH ?? "")
+      .split(delimiter)
+      .map((directory) =>
+        join(directory, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+      ),
   ]);
   if (cli === null) {
     throw new Error("The npm CLI bundled with Node.js could not be located.");

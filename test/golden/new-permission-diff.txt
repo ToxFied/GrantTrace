@@ -1,27 +1,15 @@
 GrantTrace contract review required
 
-Changes  1 permission · 1 scenario · 1 route
+Permissions
+  + issues: write
+      POST /repos/{owner}/{repo}/issues/{issue_number}/comments  confirmed by GitHub's response
 
-New permission
-  issues: write
-
-Observed in
-  Route     POST /repos/{owner}/{repo}/issues/{issue_number}/comments
-  Scenarios triage-integration
-  Evidence  Runtime response header, Pinned permission catalog
-
-Scenario added
-  triage-integration
-
-Route added
-  POST /repos/{owner}/{repo}/issues/{issue_number}/comments
+Scenarios
+  + triage-integration
 
 Next
-  Review the evidence, then run:
+  If every change is intentional:
   granttrace check --accept
 
-Mandatory GitHub baseline (not selected or manually kept)
-  metadata: read
-
-Coverage
-  This contract describes only GitHub REST operations observed in the selected scenarios.
+Covers only the GitHub REST requests these scenarios made.
+metadata: read comes with every GitHub App and is not listed.

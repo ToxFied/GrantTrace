@@ -1,9 +1,12 @@
 import type { ContractDiff, PermissionChange } from "../contract/diff.js";
 import type { GrantTraceContract } from "../contract/schema.js";
+import type { ObservationFinding } from "../contract/observation.js";
 import type { ExitCodeValue } from "../cli/exit-codes.js";
+import type { PermissionLevel } from "../permissions/types.js";
 import { githubPermissionCatalog } from "../evidence/catalog.js";
 import { MANDATORY_INSTALLATION_PERMISSIONS } from "../proof/permission-baseline.js";
 import type { ContractMigration } from "../contract/serialize.js";
+import { routesBehind, unknownReason } from "./terminal.js";
 
 export type CheckStatus =
   | "accepted"
@@ -33,8 +36,10 @@ export type CheckReportInput = {
 
 type SafePermissionChange = {
   permission: string;
-  from: "read" | "write" | null;
-  to: "read" | "write" | null;
+  from: PermissionLevel | null;
+  to: PermissionLevel | null;
+  /** Routes that need the new level. Empty when the permission is gone. */
+  neededBy: SafeRouteChange[];
 };
 
 type SafeRouteChange = {
@@ -56,15 +61,15 @@ export type CheckReport = {
   } | null;
   observedPermissions: Array<{
     permission: string;
-    level: "read" | "write";
+    level: PermissionLevel;
   }>;
   manualKeeps: Array<{
     permission: string;
-    level: "read" | "write";
+    level: PermissionLevel;
   }>;
   mandatoryPermissions: Array<{
     permission: string;
-    level: "read" | "write";
+    level: PermissionLevel;
   }>;
   changes: {
     permissionAdditions: SafePermissionChange[];
@@ -86,16 +91,16 @@ export type CheckReport = {
     >;
     manualKeepAdditions: Array<{
       permission: string;
-      level: "read" | "write";
+      level: PermissionLevel;
     }>;
     manualKeepRemovals: Array<{
       permission: string;
-      level: "read" | "write";
+      level: PermissionLevel;
     }>;
     manualKeepChanges: Array<{
       permission: string;
-      from: "read" | "write";
-      to: "read" | "write";
+      from: PermissionLevel;
+      to: PermissionLevel;
     }>;
     toolVersionChanged: boolean;
     apiVersionChanged: boolean;
@@ -103,17 +108,14 @@ export type CheckReport = {
     contractEvidenceChanged: boolean;
   } | null;
   findings: Array<{
-    finding:
-      | "unresolved_route"
-      | "missing_evidence"
-      | "malformed_header"
-      | "evidence_contradiction"
-      | "unsupported_api";
+    finding: ObservationFinding;
     method: string;
     template: string | null;
   }>;
   migrations: ContractMigration[];
 };
+
+type ReportChanges = NonNullable<CheckReport["changes"]>;
 
 export function createCheckReport(input: CheckReportInput): CheckReport {
   const contract = input.contract;
@@ -156,10 +158,22 @@ export function createCheckReport(input: CheckReportInput): CheckReport {
       diff === undefined
         ? null
         : {
-            permissionAdditions: safePermissionChanges(diff.additions),
-            permissionEscalations: safePermissionChanges(diff.escalations),
-            permissionRemovals: safePermissionChanges(diff.removals),
-            permissionReductions: safePermissionChanges(diff.reductions),
+            permissionAdditions: safePermissionChanges(
+              diff.additions,
+              contract,
+            ),
+            permissionEscalations: safePermissionChanges(
+              diff.escalations,
+              contract,
+            ),
+            permissionRemovals: safePermissionChanges(
+              diff.removals,
+              contract,
+            ),
+            permissionReductions: safePermissionChanges(
+              diff.reductions,
+              contract,
+            ),
             scenarioAdditions: diff.scenarioAdditions.length,
             scenarioRemovals: diff.scenarioRemovals.length,
             routeAdditions: diff.routeAdditions.map(safeRouteChange),
@@ -209,68 +223,179 @@ export function serializeCheckReport(input: CheckReportInput): string {
 
 export function renderCheckMarkdown(input: CheckReportInput): string {
   const report = createCheckReport(input);
-  const lines = [
-    "## GrantTrace contract check",
-    "",
-    `**Status:** ${statusLabel(report.status)}`,
-    `**Exit code:** ${report.exitCode}`,
+  const { changes } = report;
+  return [
+    [`## GrantTrace: ${statusLabel(report.status)}`],
+    report.reason === null ? [] : [`${reasonLabel(report.reason)}.`],
+    table(
+      ["Permission", "Before", "Now", "Needed by"],
+      changes === null ? [] : permissionChangeRows(changes),
+    ),
+    list("Other changes", changes === null ? [] : otherChanges(report, changes)),
+    list(
+      report.status === "evidence_blocked"
+        ? "Not accounted for"
+        : "Accepted blind spots",
+      (input.contract?.unknowns ?? []).map(
+        (unknown, index) =>
+          `${unknown.finding === "graphql" ? code("POST /graphql") : routeCode(report.findings[index] ?? { method: unknown.method, template: null })}: ${unknownReason(unknown)}`,
+      ),
+    ),
+    table(
+      ["Permissions in this contract", "Access", "Source"],
+      [
+        ...permissionRows(report.observedPermissions, "used by the scenarios"),
+        ...permissionRows(report.manualKeeps, "manual keep"),
+        ...permissionRows(
+          report.mandatoryPermissions,
+          "comes with every GitHub App",
+        ),
+      ],
+    ),
+    report.summary === null
+      ? []
+      : [
+          `Based on ${count(report.summary.routes, "route")} in ${count(report.summary.scenarios, "scenario")}.`,
+        ],
+    nextStep(report.status),
+  ]
+    .filter((block) => block.length > 0)
+    .map((block) => block.join("\n"))
+    .join("\n\n")
+    .concat("\n");
+}
+
+function permissionChangeRows(changes: ReportChanges): string[][] {
+  return [
+    ...changes.permissionAdditions,
+    ...changes.permissionEscalations,
+    ...changes.permissionReductions,
+    ...changes.permissionRemovals,
+  ].map(({ permission, from, to, neededBy }) => [
+    code(permission),
+    from ?? "none",
+    to === null ? "no longer used" : `**${to}**`,
+    neededBy.map(routeCode).join("<br>"),
+  ]);
+}
+
+function otherChanges(report: CheckReport, changes: ReportChanges): string[] {
+  const explained = new Set(
+    [
+      ...changes.permissionAdditions,
+      ...changes.permissionEscalations,
+      ...changes.permissionReductions,
+    ].flatMap(({ neededBy }) => neededBy.map(routeCode)),
+  );
+  const counts: Array<[number, string, string]> = [
+    [changes.scenarioAdditions, "scenario", "added"],
+    [changes.scenarioRemovals, "scenario", "removed"],
+    [changes.attributionAdditions, "known route", "used by another scenario"],
+    [changes.attributionRemovals, "known route", "used by one scenario fewer"],
+    [changes.scenarioEvidenceChanges, "evidence source", "changed"],
   ];
-  if (report.reason !== null) {
-    lines.push(`**Reason:** ${reasonLabel(report.reason)}`);
+  return [
+    ...changes.routeAdditions
+      .map(routeCode)
+      .filter((route) => !explained.has(route))
+      .map((route) => `New route ${route}`),
+    ...changes.routeRemovals.map(
+      (route) => `Route no longer used ${routeCode(route)}`,
+    ),
+    ...changes.routeRequirementChanges.map(
+      (change) =>
+        `${change.alternativesChanged ? "Requirement" : "Evidence"} changed for ${routeCode(change)}`,
+    ),
+    ...counts
+      .filter(([amount]) => amount > 0)
+      .map(([amount, noun, verb]) => `${count(amount, noun)} ${verb}`),
+    ...changes.manualKeepAdditions.map(
+      (keep) => `Manual keep added: ${code(`${keep.permission}: ${keep.level}`)}`,
+    ),
+    ...changes.manualKeepChanges.map(
+      (keep) =>
+        `Manual keep changed: ${code(`${keep.permission}: ${keep.from} -> ${keep.to}`)}`,
+    ),
+    ...changes.manualKeepRemovals.map(
+      (keep) =>
+        `Manual keep removed: ${code(`${keep.permission}: ${keep.level}`)}`,
+    ),
+    ...(changes.toolVersionChanged ? ["GrantTrace version"] : []),
+    ...(changes.apiVersionChanged ? ["GitHub REST API version"] : []),
+    ...(changes.catalogChanged ? ["Permission catalog version"] : []),
+    ...(changes.contractEvidenceChanged ? ["Contract evidence"] : []),
+    ...report.migrations.map(migrationLabel),
+  ];
+}
+
+function permissionRows(
+  permissions: CheckReport["observedPermissions"],
+  source: string,
+): string[][] {
+  return permissions.map(({ permission, level }) => [
+    code(permission),
+    level,
+    source,
+  ]);
+}
+
+function table(headings: string[], rows: string[][]): string[] {
+  return rows.length === 0
+    ? []
+    : [headings, headings.map(() => "---"), ...rows].map(
+        (cells) => `| ${cells.join(" | ")} |`,
+      );
+}
+
+function list(heading: string, items: string[]): string[] {
+  return items.length === 0
+    ? []
+    : [`### ${heading}`, "", ...items.map((item) => `- ${item}`)];
+}
+
+function code(text: string): string {
+  return `\`${text}\``;
+}
+
+function routeCode({ method, template }: SafeRouteChange): string {
+  return template === null
+    ? `${code(method)} on a route outside the catalog`
+    : code(`${method} ${template}`);
+}
+
+function count(amount: number, noun: string): string {
+  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+}
+
+function nextStep(status: CheckStatus): string[] {
+  switch (status) {
+    case "review_required":
+      return [
+        "If every change is intentional, run `granttrace check --accept` locally and commit `granttrace.lock.json`.",
+      ];
+    case "evidence_blocked":
+      return [
+        "The permissions may be incomplete. Fix the scenario, or run `granttrace check --accept --allow-unknown` locally to keep these requests on record.",
+      ];
+    case "no_observations":
+      return ["Record a scenario first with `granttrace record`."];
+    default:
+      return [];
   }
-
-  if (report.summary !== null) {
-    lines.push(
-      "",
-      "| Coverage | Count |",
-      "| --- | ---: |",
-      `| Scenarios | ${report.summary.scenarios} |`,
-      `| Routes | ${report.summary.routes} |`,
-      `| Observed permissions | ${report.summary.observedPermissions} |`,
-      `| Manual keeps | ${report.summary.manualKeeps} |`,
-      `| Blocked findings | ${report.summary.findings} |`,
-    );
-  }
-
-  appendPermissionTable(lines, "Observed permissions", report.observedPermissions);
-  appendPermissionChanges(lines, report);
-  appendCoverageChanges(lines, report);
-  appendRouteChanges(lines, report);
-  appendManualKeepChanges(lines, report);
-  appendMetadataChanges(lines, report);
-  appendFindings(lines, report);
-
-  if (report.migrations.length > 0) {
-    lines.push("", "### Contract migrations", "");
-    for (const migration of report.migrations) {
-      lines.push(`- ${migrationLabel(migration)}`);
-    }
-  }
-
-  if (report.manualKeeps.length > 0) {
-    appendPermissionTable(lines, "Manual keeps", report.manualKeeps);
-  }
-  appendPermissionTable(
-    lines,
-    "Mandatory GitHub baseline",
-    report.mandatoryPermissions,
-  );
-
-  lines.push(
-    "",
-    "> This report contains only validated permission names, safe route templates, and aggregate counts. It excludes raw URLs, identities, commands, credentials, and error details.",
-    "",
-  );
-  return lines.join("\n");
 }
 
 function safePermissionChanges(
   changes: PermissionChange[],
+  contract: GrantTraceContract | undefined,
 ): SafePermissionChange[] {
   return changes.map((change) => ({
     permission: change.permission,
     from: change.from,
     to: change.to,
+    neededBy:
+      contract === undefined
+        ? []
+        : routesBehind(change, contract).map(safeRouteChange),
   }));
 }
 
@@ -310,225 +435,30 @@ function hasNamedDiffChange(diff: ContractDiff): boolean {
     diff.manualKeepAdditions.length > 0 ||
     diff.manualKeepRemovals.length > 0 ||
     diff.manualKeepChanges.length > 0 ||
+    diff.unknownAdditions.length > 0 ||
+    diff.unknownRemovals.length > 0 ||
     diff.toolVersionChanged ||
     diff.apiVersionChanged ||
     diff.catalogChanged
   );
 }
 
-function appendPermissionTable(
-  lines: string[],
-  heading: string,
-  permissions: Array<{ permission: string; level: "read" | "write" }>,
-): void {
-  if (permissions.length === 0) {
-    return;
-  }
-  lines.push(
-    "",
-    `### ${heading}`,
-    "",
-    "| Permission | Access |",
-    "| --- | --- |",
-  );
-  for (const permission of permissions) {
-    lines.push(`| ${permission.permission} | ${permission.level} |`);
-  }
-}
-
-function appendPermissionChanges(lines: string[], report: CheckReport): void {
-  if (report.changes === null) {
-    return;
-  }
-  const changes = [
-    ...report.changes.permissionAdditions.map((change) => ({
-      kind: "Added",
-      ...change,
-    })),
-    ...report.changes.permissionEscalations.map((change) => ({
-      kind: "Escalated",
-      ...change,
-    })),
-    ...report.changes.permissionRemovals.map((change) => ({
-      kind: "No longer observed",
-      ...change,
-    })),
-    ...report.changes.permissionReductions.map((change) => ({
-      kind: "Reduced",
-      ...change,
-    })),
-  ];
-  if (changes.length === 0) {
-    return;
-  }
-  lines.push(
-    "",
-    "### Permission changes",
-    "",
-    "| Change | Permission | From | To |",
-    "| --- | --- | --- | --- |",
-  );
-  for (const change of changes) {
-    lines.push(
-      `| ${change.kind} | ${change.permission} | ${change.from ?? "—"} | ${change.to ?? "—"} |`,
-    );
-  }
-}
-
-function appendCoverageChanges(lines: string[], report: CheckReport): void {
-  if (report.changes === null) {
-    return;
-  }
-  const rows = [
-    ["Scenarios added", report.changes.scenarioAdditions],
-    ["Scenarios removed", report.changes.scenarioRemovals],
-    ["Routes added", report.changes.routeAdditions.length],
-    ["Routes removed", report.changes.routeRemovals.length],
-    ["Attributions added", report.changes.attributionAdditions],
-    ["Attributions removed", report.changes.attributionRemovals],
-    ["Scenario evidence changes", report.changes.scenarioEvidenceChanges],
-    ["Route requirement changes", report.changes.routeRequirementChanges.length],
-  ] as const;
-  if (rows.every(([, count]) => count === 0)) {
-    return;
-  }
-  lines.push(
-    "",
-    "### Coverage changes",
-    "",
-    "| Change | Count |",
-    "| --- | ---: |",
-  );
-  for (const [label, count] of rows) {
-    if (count > 0) {
-      lines.push(`| ${label} | ${count} |`);
-    }
-  }
-}
-
-function appendRouteChanges(lines: string[], report: CheckReport): void {
-  if (report.changes === null) {
-    return;
-  }
-  const routeChanges = [
-    ...report.changes.routeAdditions.map((route) => ({
-      change: "Added",
-      ...route,
-    })),
-    ...report.changes.routeRemovals.map((route) => ({
-      change: "Removed",
-      ...route,
-    })),
-  ];
-  if (routeChanges.length === 0) {
-    return;
-  }
-  lines.push(
-    "",
-    "### Safe route-template changes",
-    "",
-    "| Change | Method | Template |",
-    "| --- | --- | --- |",
-  );
-  for (const route of routeChanges) {
-    lines.push(
-      `| ${route.change} | ${route.method} | ${route.template ?? "—"} |`,
-    );
-  }
-}
-
-function appendManualKeepChanges(lines: string[], report: CheckReport): void {
-  if (report.changes === null) {
-    return;
-  }
-  const changes = [
-    ...report.changes.manualKeepAdditions.map((change) => ({
-      change: "Added",
-      permission: change.permission,
-      from: null,
-      to: change.level,
-    })),
-    ...report.changes.manualKeepRemovals.map((change) => ({
-      change: "Removed",
-      permission: change.permission,
-      from: change.level,
-      to: null,
-    })),
-    ...report.changes.manualKeepChanges.map((change) => ({
-      change: "Changed",
-      ...change,
-    })),
-  ];
-  if (changes.length === 0) {
-    return;
-  }
-  lines.push(
-    "",
-    "### Manual-keep changes",
-    "",
-    "| Change | Permission | From | To |",
-    "| --- | --- | --- | --- |",
-  );
-  for (const change of changes) {
-    lines.push(
-      `| ${change.change} | ${change.permission} | ${change.from ?? "—"} | ${change.to ?? "—"} |`,
-    );
-  }
-}
-
-function appendMetadataChanges(lines: string[], report: CheckReport): void {
-  if (report.changes === null) {
-    return;
-  }
-  const changes = [
-    report.changes.toolVersionChanged ? "Tool contract version" : null,
-    report.changes.apiVersionChanged ? "Pinned GitHub REST API version" : null,
-    report.changes.catalogChanged ? "Pinned permission catalog" : null,
-    report.changes.contractEvidenceChanged ? "Contract evidence" : null,
-  ].filter((change): change is string => change !== null);
-  if (changes.length === 0) {
-    return;
-  }
-  lines.push("", "### Metadata changes", "");
-  for (const change of changes) {
-    lines.push(`- ${change}`);
-  }
-}
-
-function appendFindings(lines: string[], report: CheckReport): void {
-  if (report.findings.length === 0) {
-    return;
-  }
-  lines.push(
-    "",
-    "### Blocked findings",
-    "",
-    "| Finding | Method | Safe route template |",
-    "| --- | --- | --- |",
-  );
-  for (const finding of report.findings) {
-    lines.push(
-      `| ${findingLabel(finding.finding)} | ${finding.method} | ${finding.template ?? "—"} |`,
-    );
-  }
-}
-
 function statusLabel(status: CheckStatus): string {
   switch (status) {
     case "accepted":
-      return "Accepted";
+      return "contract accepted";
     case "acceptance_refused":
-      return "Acceptance refused";
+      return "acceptance refused";
     case "analysis_failed":
-      return "Analysis failed";
+      return "check failed";
     case "evidence_blocked":
-      return "Evidence blocked";
+      return "check blocked";
     case "no_observations":
-      return "No observations";
+      return "nothing recorded";
     case "passed":
-      return "Passed";
+      return "check passed";
     case "review_required":
-      return "Review required";
+      return "review required";
   }
 }
 
@@ -547,30 +477,8 @@ function reasonLabel(reason: Exclude<CheckReason, null>): string {
   }
 }
 
-function migrationLabel(
-  migration: CheckReport["migrations"][number],
-): string {
-  switch (migration) {
-    case "schema_v1_to_v3":
-      return "Schema v1 to v3";
-    case "schema_v2_to_v3":
-      return "Schema v2 to v3 frontier-selection semantics";
-    case "legacy_schema_v2_to_v3":
-      return "Legacy schema v2 provenance and frontier-selection semantics to v3";
-  }
-}
-
-function findingLabel(finding: CheckReport["findings"][number]["finding"]): string {
-  switch (finding) {
-    case "unresolved_route":
-      return "Unrecognized REST route";
-    case "missing_evidence":
-      return "Missing permission evidence";
-    case "malformed_header":
-      return "Malformed permission header";
-    case "evidence_contradiction":
-      return "Evidence conflict";
-    case "unsupported_api":
-      return "Unsupported API";
-  }
+function migrationLabel(migration: ContractMigration): string {
+  return migration === "schema_v1_to_v3"
+    ? "Contract file schema v1 to v3"
+    : "Contract file schema v2 to v3";
 }

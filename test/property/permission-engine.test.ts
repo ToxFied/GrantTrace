@@ -17,7 +17,7 @@ import {
   pruneDominated,
   solvePermissionContract,
 } from "../../src/permissions/solver.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import { resolveSafeRoute } from "../../src/routes/canonical.js";
 import type {
   PermissionAssignment,
@@ -178,7 +178,7 @@ describe("permission engine properties", () => {
     fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 80 }), (secret) => {
         const candidate = `https://basic-user:basic-password@api.github.com/repos/${encodeURIComponent(secret)}/private?token=${encodeURIComponent(secret)}`;
-        const resolution = resolveSafeRoute("GET", candidate, fixtureCatalog);
+        const resolution = resolveSafeRoute("GET", candidate, githubPermissionCatalog);
         expect(resolution.kind).toBe("unresolved");
         expect(JSON.stringify(resolution)).not.toContain(candidate);
       }),

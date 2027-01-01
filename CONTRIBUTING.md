@@ -9,7 +9,7 @@ catalog routes. Suspected vulnerabilities belong in the private process in
 
 ## Local setup
 
-Requirements: Node.js 22 and the pnpm version pinned in `package.json`.
+Requirements: Node.js 22.15 or newer and the pnpm version pinned in `package.json`.
 
 ```bash
 corepack enable
@@ -21,7 +21,6 @@ pnpm audit --prod
 Before sending a change:
 
 ```bash
-pnpm catalog:review
 pnpm package:smoke
 pnpm leakage:scan
 git diff --check
@@ -39,9 +38,10 @@ boundary change, and list the focused verification you ran. Update
 Preserve these unless authoritative GitHub evidence requires a documented
 change:
 
-- GitHub REST API version `2026-03-10` is explicit.
+- Supported GitHub REST API versions are explicit.
 - The claim is bound to named, instrumented scenarios.
-- Unknown routes and malformed or contradictory evidence fail closed.
+- Unknown routes and malformed or contradictory evidence fail closed until a
+  person accepts them.
 - AND/OR permission alternatives remain exact.
 - `metadata:read` is a mandatory baseline, not selected evidence.
 - Manual keeps use validated identity-free, secret-free committed reasons and
@@ -78,10 +78,10 @@ measurements are intentionally separate from `pnpm test` and CI.
 
 ## Catalog changes
 
-Read [docs/catalog.md](docs/catalog.md). Use official GitHub documentation for
-the pinned API version, retain its URL in the entry, model DNF exactly, and
-exclude ambiguous conditional requirements. Do not use the flattened
-`@octokit/app-permissions` package as authoritative truth.
+The catalog is generated, so never edit `github-rest.generated.ts` by hand. Run
+`pnpm catalog:generate` and review the diff. [docs/catalog.md](docs/catalog.md)
+explains the cases that need care. If GitHub's documentation is wrong, open an
+issue with a real response header that shows it.
 
 ## Package inspection
 
