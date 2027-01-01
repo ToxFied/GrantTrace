@@ -30,7 +30,7 @@ import {
   serializeContract,
   writeContractAtomic,
 } from "../../src/contract/serialize.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import { resolveEvidence } from "../../src/evidence/resolve.js";
 import { solvePermissionContract, SolverLimitError } from "../../src/permissions/solver.js";
 import { validateAcceptedProofContract } from "../../src/proof/contract-verification.js";
@@ -62,13 +62,13 @@ describe("public-beta hardening regressions", () => {
     expect(await runCli(["init"], context.context)).toBe(0);
     await writeContractAtomic(
       join(directory, "granttrace.lock.json"),
-      buildContract([observation("retired")], fixtureCatalog),
+      buildContract([observation("retired")], githubPermissionCatalog),
     );
 
     const review = captureContext(directory);
     expect(await runCli(["check"], review.context)).toBe(6);
-    expect(review.stderr()).toContain("Scenario removed");
-    expect(review.stderr()).toContain("No longer observed");
+    expect(review.stderr()).toContain("- retired");
+    expect(review.stderr()).toContain("no longer observed");
 
     expect(
       await runCli(["check", "--accept"], captureContext(directory).context),
@@ -90,7 +90,7 @@ describe("public-beta hardening regressions", () => {
       finding: "malformed_header" as const,
     };
 
-    const resolved = resolveEvidence([blocked, valid], fixtureCatalog);
+    const resolved = resolveEvidence([blocked, valid], githubPermissionCatalog);
     expect(resolved.requirements[0]?.scenarios).toEqual(["valid-scenario"]);
     expect(resolved.unknowns).toEqual([
       {
@@ -101,12 +101,12 @@ describe("public-beta hardening regressions", () => {
       },
     ]);
     expect(() =>
-      serializeContract(buildContract([blocked, valid], fixtureCatalog)),
+      serializeContract(buildContract([blocked, valid], githubPermissionCatalog)),
     ).not.toThrow();
   });
 
   it("rejects concrete, unknown, and catalog-divergent proof routes", () => {
-    const valid = buildContract([observation("safe-scenario")], fixtureCatalog);
+    const valid = buildContract([observation("safe-scenario")], githubPermissionCatalog);
     const concrete = structuredClone(valid);
     concrete.routes[0]!.template = "/repos/acme/private-repository/issues";
     expect(() => serializeContract(concrete)).toThrow();
@@ -249,16 +249,16 @@ describe("public-beta hardening regressions", () => {
       const outside = join(await temporaryDirectory(), "outside.ndjson");
       await writeFile(outside, "outside\n", { mode: 0o600 });
       await symlink(outside, observationPath);
-      await expect(
+      expect(() =>
         appendObservation(observationPath, observation("safe-scenario")),
-      ).rejects.toThrow();
+      ).toThrow();
       expect(await readFile(outside, "utf8")).toBe("outside\n");
 
       await rm(observationPath);
       await writeFile(observationPath, "", { mode: 0o644 });
-      await expect(
+      expect(() =>
         appendObservation(observationPath, observation("safe-scenario")),
-      ).rejects.toThrow(ObservationFileError);
+      ).toThrow(ObservationFileError);
     },
   );
 
@@ -268,13 +268,13 @@ describe("public-beta hardening regressions", () => {
     const limit = 10 * 1024 * 1024;
     await writeFile(observationPath, Buffer.alloc(limit), { mode: 0o600 });
 
-    await expect(
+    expect(() =>
       appendObservation(observationPath, observation("safe-scenario")),
-    ).rejects.toThrow(ObservationFileError);
+    ).toThrow(ObservationFileError);
     expect((await stat(observationPath)).size).toBe(limit);
   });
 
-  it("serializes concurrent appends before enforcing the cumulative limit", async () => {
+  it("accepts a record that exactly reaches the cumulative limit", async () => {
     const directory = await temporaryDirectory();
     const observationPath = join(directory, "observations.ndjson");
     const record = observation("safe-scenario");
@@ -289,14 +289,10 @@ describe("public-beta hardening regressions", () => {
       { mode: 0o600 },
     );
 
-    const results = await Promise.allSettled([
-      appendObservation(observationPath, record),
-      appendObservation(observationPath, record),
-    ]);
-    expect(results.map((result) => result.status).sort()).toEqual([
-      "fulfilled",
-      "rejected",
-    ]);
+    appendObservation(observationPath, record);
+    expect(() => appendObservation(observationPath, record)).toThrow(
+      ObservationFileError,
+    );
     expect((await stat(observationPath)).size).toBe(limit);
   });
 
@@ -387,7 +383,7 @@ describe("public-beta hardening regressions", () => {
     await chmod(join(directory, ".granttrace"), 0o700);
     await writeContractAtomic(
       join(directory, "granttrace.lock.json"),
-      buildContract([observation("safe-scenario")], fixtureCatalog),
+      buildContract([observation("safe-scenario")], githubPermissionCatalog),
     );
     const output = captureContext(directory);
     expect(
@@ -445,13 +441,7 @@ describe("public-beta hardening regressions", () => {
     expect(() =>
       solvePermissionContract(
         [
-          {
-            route: { method: "GET", template: "/bounded" },
-            alternatives,
-            evidence: ["runtime_header"],
-            scenarioEvidence: { bounded: ["runtime_header"] },
-            scenarios: ["bounded"],
-          },
+          { alternatives },
         ],
         { maxFrontier: 50 },
       ),

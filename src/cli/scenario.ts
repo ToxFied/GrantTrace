@@ -41,7 +41,7 @@ export async function runScenario(
             "  (none)",
             "",
             "Next",
-            "  granttrace init",
+            "  granttrace record <name> -- <test command>",
             "",
           ].join("\n"),
         );

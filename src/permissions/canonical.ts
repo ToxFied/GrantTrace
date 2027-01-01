@@ -8,9 +8,10 @@ import type {
   PermissionTerm,
 } from "./types.js";
 
-const LEVEL_RANK: Readonly<Record<PermissionLevel, number>> = {
+export const LEVEL_RANK: Readonly<Record<PermissionLevel, number>> = {
   read: 1,
   write: 2,
+  admin: 3,
 };
 
 export class PermissionModelError extends Error {
@@ -117,5 +118,84 @@ export function assignmentSatisfiesDNF(
 ): boolean {
   return dnf.some((conjunction) =>
     conjunction.every((term) => assignmentSatisfiesTerm(assignment, term)),
+  );
+}
+
+/** Whether `dnf`, the way `assignment` satisfies it, needs exactly `term`. */
+export function callsFor(
+  dnf: PermissionDNF,
+  term: PermissionTerm,
+  assignment: PermissionAssignment,
+): boolean {
+  return dnf.some(
+    (conjunction) =>
+      conjunction.every((other) => assignmentSatisfiesTerm(assignment, other)) &&
+      conjunction.some(
+        ({ permission, level }) =>
+          permission === term.permission && level === term.level,
+      ),
+  );
+}
+
+/**
+ * Reduces a requirement to what still has to be granted on top of `granted`:
+ * satisfied terms disappear, and so does any alternative that demands at least
+ * as much as another one.
+ */
+export function simplifyDNF(
+  dnf: PermissionDNF,
+  granted: PermissionAssignment = {},
+): PermissionDNF {
+  const remaining = canonicalizeDNF(
+    dnf.map((conjunction) =>
+      conjunction.filter((term) => !assignmentSatisfiesTerm(granted, term)),
+    ),
+  );
+  return remaining.filter(
+    (candidate) =>
+      !remaining.some(
+        (other) => other !== candidate && conjunctionImplies(candidate, other),
+      ),
+  );
+}
+
+/**
+ * GitHub documents some requirements as "contents, or contents and workflows".
+ * The first is enough in general and the second applies to some requests, here
+ * those that touch workflow files. Returns the terms only such requests need.
+ */
+export function conditionalTerms(dnf: PermissionDNF): PermissionTerm[] {
+  const terms = new Map<string, PermissionTerm>();
+  for (const candidate of dnf) {
+    for (const base of dnf) {
+      if (base === candidate || !conjunctionImplies(candidate, base)) {
+        continue;
+      }
+      const granted = toAssignment(base);
+      for (const term of candidate) {
+        if (!assignmentSatisfiesTerm(granted, term)) {
+          terms.set(canonicalTermKey(term), term);
+        }
+      }
+    }
+  }
+  return [...terms.values()].sort((left, right) =>
+    compareAscii(canonicalTermKey(left), canonicalTermKey(right)),
+  );
+}
+
+export function conjunctionImplies(
+  stronger: PermissionConjunction,
+  weaker: PermissionConjunction,
+): boolean {
+  const granted = toAssignment(stronger);
+  return weaker.every((term) => assignmentSatisfiesTerm(granted, term));
+}
+
+export function toAssignment(
+  conjunction: PermissionConjunction,
+): PermissionAssignment {
+  return Object.fromEntries(
+    conjunction.map((term) => [term.permission, term.level]),
   );
 }

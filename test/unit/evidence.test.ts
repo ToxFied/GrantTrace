@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import { resolveEvidence } from "../../src/evidence/resolve.js";
 import type { Observation } from "../../src/contract/observation.js";
 
@@ -16,7 +16,7 @@ describe("evidence resolution", () => {
           [{ permission: "issues", level: "write" }],
         ]),
       ],
-      fixtureCatalog,
+      githubPermissionCatalog,
     );
 
     expect(result.unknowns).toEqual([]);
@@ -29,7 +29,7 @@ describe("evidence resolution", () => {
   it("blocks a runtime/catalog contradiction", () => {
     const result = resolveEvidence(
       [observation([[{ permission: "issues", level: "write" }]])],
-      fixtureCatalog,
+      githubPermissionCatalog,
     );
 
     expect(result.requirements).toEqual([]);
@@ -48,7 +48,7 @@ describe("evidence resolution", () => {
     missing.evidenceSource = "none";
     missing.finding = "missing_evidence";
 
-    const result = resolveEvidence([missing], fixtureCatalog);
+    const result = resolveEvidence([missing], githubPermissionCatalog);
     expect(result.unknowns).toEqual([]);
     expect(result.requirements[0]?.evidence).toEqual(["pinned_catalog"]);
   });
@@ -58,7 +58,7 @@ describe("evidence resolution", () => {
     unsafe.routeTemplate =
       "/repos/private-owner/private-repo/issues/{issue_number}/comments";
 
-    const result = resolveEvidence([unsafe], fixtureCatalog);
+    const result = resolveEvidence([unsafe], githubPermissionCatalog);
     expect(result.unknowns[0]?.template).toBeNull();
     expect(JSON.stringify(result)).not.toContain("private-owner");
     expect(JSON.stringify(result)).not.toContain("private-repo");

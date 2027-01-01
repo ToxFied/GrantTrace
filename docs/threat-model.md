@@ -62,11 +62,11 @@ claim to named, recorded scenarios. Routes carry deterministic scenario
 attribution and per-scenario evidence provenance in schema v3. Proving one
 scenario slices and resolves only its attributed routes and exact provenance.
 Unknown and unobserved behavior never becomes an empty requirement. Automatic
-recording is limited to supported Node global-`fetch` traffic targeting exactly
-`https://api.github.com`. Off-origin responses cannot manufacture automatic
-runtime-header evidence. A custom transport, different runtime, or child that
-drops the injected preload is outside the result unless it uses the explicit
-GrantTrace adapter.
+recording is limited to Node.js requests to `https://api.github.com` and
+`https://uploads.github.com`, plus one base URL that the person recording can name
+with `--api-url`. Permission headers count only from GitHub's two origins. A client the recorder does not see, a
+different runtime, or a child that drops the injected preload is outside the
+result unless it uses the explicit GrantTrace adapter.
 
 ### Forged or malformed local artifacts
 
@@ -111,7 +111,7 @@ limits its privilege and lifetime; it does not make malicious code safe.
 
 ### Recorder input leakage
 
-Fetch and Octokit request options, response bodies, errors, and headers can
+Request options, response bodies, errors, and headers can
 contain credentials, concrete URLs, and private data. The recorder reads only
 the minimum fields required to resolve a catalog route and permission evidence:
 
@@ -256,7 +256,7 @@ defense in depth, not a substitute for secret revocation after exposure.
 
 ### Supply-chain compromise
 
-The project is one package with a committed pnpm lockfile, Node 22 floor, two
+The project is one package with a committed pnpm lockfile, Node 22.15 floor, two
 runtime dependencies, a production audit gate, and a clean build before
 packing. CI uses minimal permissions and pins third-party Actions to full
 commit SHAs. Live fixture secrets are absent from offline pull-request jobs.

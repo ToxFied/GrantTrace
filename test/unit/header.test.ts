@@ -61,7 +61,7 @@ describe("parseAcceptedPermissionsHeader", () => {
     "contents",
     "=read",
     "Contents=read",
-    "contents=admin",
+    "contents=owner",
     "contents=read=write",
     "contents=read,contents=write",
   ])("fails closed for malformed input without echoing it: %s", (value) => {

@@ -1,4 +1,7 @@
-import { canonicalizeAssignment } from "../permissions/canonical.js";
+import {
+  canonicalizeAssignment,
+  maxPermissionLevel,
+} from "../permissions/canonical.js";
 import type { PermissionAssignment } from "../permissions/types.js";
 
 export const MANDATORY_INSTALLATION_PERMISSIONS: PermissionAssignment =
@@ -14,9 +17,7 @@ export function combineEffectivePermissions(
   for (const [permission, level] of Object.entries(mandatory)) {
     const previous = combined[permission];
     combined[permission] =
-      previous === "write" || level === "write"
-        ? "write"
-        : "read";
+      previous === undefined ? level : maxPermissionLevel(previous, level);
   }
   return canonicalizeAssignment(combined);
 }

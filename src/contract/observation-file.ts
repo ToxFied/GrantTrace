@@ -1,15 +1,15 @@
-import {
-  constants,
-  lstat,
-  open,
-  rename,
-  unlink,
-  writeFile,
-} from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  writeSync,
+  type Stats,
+} from "node:fs";
+import { rename, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 
 import { canonicalDNFKey, canonicalizeDNF } from "../permissions/canonical.js";
 import { compareAscii } from "../deterministic.js";
@@ -22,7 +22,6 @@ import {
 const MAX_OBSERVATION_BYTES = 10 * 1024 * 1024;
 const MAX_OBSERVATIONS = 10_000;
 const MAX_LINE_BYTES = 64 * 1024;
-const APPEND_LOCK_TIMEOUT_NS = 5_000_000_000n;
 
 export class ObservationFileError extends Error {
   public constructor(message: string) {
@@ -31,79 +30,63 @@ export class ObservationFileError extends Error {
   }
 }
 
-export async function appendObservation(
+/**
+ * Synchronous on purpose. A test runner may call `process.exit` right after the
+ * last response, and a single O_APPEND write cannot interleave with the writes
+ * of other workers in the same recording.
+ */
+export function appendObservation(
   path: string,
   observation: Observation,
-): Promise<void> {
-  const serialized = serializeObservation(observation);
-  const serializedBytes = Buffer.byteLength(serialized, "utf8");
-  if (serializedBytes > MAX_LINE_BYTES) {
+): void {
+  appendPrivateLine(path, serializeObservation(observation).trimEnd());
+}
+
+export function appendPrivateLine(path: string, line: string): void {
+  const record = Buffer.from(`${line}\n`, "utf8");
+  if (record.byteLength > MAX_LINE_BYTES) {
     throw new ObservationFileError(
       "Observation record exceeds the size limit.",
     );
   }
 
-  await assertPrivateSessionDirectory(dirname(path));
-  const releaseAppendLock = await acquireAppendLock(path);
+  assertPrivateSessionDirectory(dirname(path));
+  const descriptor = openSync(
+    path,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_APPEND |
+      constants.O_NONBLOCK |
+      (constants.O_NOFOLLOW ?? 0),
+    0o600,
+  );
   try {
-    const handle = await open(
-      path,
-      constants.O_WRONLY |
-        constants.O_CREAT |
-        constants.O_APPEND |
-        constants.O_NONBLOCK |
-        (constants.O_NOFOLLOW ?? 0),
-      0o600,
-    );
-    try {
-      const details = await handle.stat();
-      if (
-        !details.isFile() ||
-        details.nlink !== 1 ||
-        !ownedByCurrentUser(details) ||
-        !hasPrivateMode(details, 0o600)
-      ) {
-        throw new ObservationFileError("Observation file is unsafe.");
-      }
-      if (details.size > MAX_OBSERVATION_BYTES - serializedBytes) {
-        throw new ObservationFileError(
-          "Observation file exceeds the size limit.",
-        );
-      }
-      await handle.writeFile(serialized, { encoding: "utf8" });
-    } finally {
-      await handle.close();
+    const details = fstatSync(descriptor);
+    if (
+      !details.isFile() ||
+      details.nlink !== 1 ||
+      !ownedByCurrentUser(details) ||
+      !hasPrivateMode(details, 0o600)
+    ) {
+      throw new ObservationFileError("Observation file is unsafe.");
     }
-  } finally {
-    await releaseAppendLock();
-  }
-}
-
-export async function loadObservations(path: string): Promise<Observation[]> {
-  let content: string;
-  try {
-    content = (
-      await readBoundedRegularFile(path, MAX_OBSERVATION_BYTES)
-    ).toString("utf8");
-  } catch (error) {
-    if (error instanceof BoundedFileError && error.code === "too_large") {
+    if (details.size > MAX_OBSERVATION_BYTES - record.byteLength) {
       throw new ObservationFileError(
         "Observation file exceeds the size limit.",
       );
     }
-    throw new ObservationFileError(
-      isMissingFile(error)
-        ? "Observation file does not exist."
-        : "Observation file could not be read.",
-    );
+    if (writeSync(descriptor, record) !== record.byteLength) {
+      throw new ObservationFileError("Observation record was cut short.");
+    }
+  } finally {
+    closeSync(descriptor);
   }
+}
 
-  const lines = content.split(/\r?\n/u).filter((line) => line.length > 0);
+export async function loadObservations(path: string): Promise<Observation[]> {
+  const lines = await readPrivateLines(path);
   if (lines.length > MAX_OBSERVATIONS) {
     throw new ObservationFileError("Observation file has too many records.");
-  }
-  if (lines.length === 0) {
-    return [];
   }
 
   return lines.map((line, index) => {
@@ -121,6 +104,27 @@ export async function loadObservations(path: string): Promise<Observation[]> {
       );
     }
   });
+}
+
+export async function readPrivateLines(path: string): Promise<string[]> {
+  try {
+    const content = await readBoundedRegularFile(path, MAX_OBSERVATION_BYTES);
+    return content
+      .toString("utf8")
+      .split(/\r?\n/u)
+      .filter((line) => line.length > 0);
+  } catch (error) {
+    if (error instanceof BoundedFileError && error.code === "too_large") {
+      throw new ObservationFileError(
+        "Observation file exceeds the size limit.",
+      );
+    }
+    throw new ObservationFileError(
+      isMissingFile(error)
+        ? "Observation file does not exist."
+        : "Observation file could not be read.",
+    );
+  }
 }
 
 export async function writeObservations(
@@ -199,81 +203,31 @@ function isMissingFile(error: unknown): boolean {
   );
 }
 
-async function assertPrivateSessionDirectory(path: string): Promise<void> {
-  if (process.platform === "win32") {
-    const details = await lstat(path);
-    if (
-      !details.isDirectory() ||
-      details.isSymbolicLink() ||
-      !ownedByCurrentUser(details) ||
-      !hasPrivateMode(details, 0o700)
-    ) {
-      throw new ObservationFileError("Recorder session directory is unsafe.");
-    }
-    return;
+function assertPrivateSessionDirectory(path: string): void {
+  // Windows cannot open a directory for a descriptor-based check.
+  const details =
+    process.platform === "win32" ? lstatSync(path) : directoryDetails(path);
+  if (
+    !details.isDirectory() ||
+    details.isSymbolicLink() ||
+    !ownedByCurrentUser(details) ||
+    !hasPrivateMode(details, 0o700)
+  ) {
+    throw new ObservationFileError("Recorder session directory is unsafe.");
   }
-  const handle = await open(
+}
+
+function directoryDetails(path: string): Stats {
+  const descriptor = openSync(
     path,
     constants.O_RDONLY |
       constants.O_DIRECTORY |
       (constants.O_NOFOLLOW ?? 0),
   );
   try {
-    const details = await handle.stat();
-    if (
-      !details.isDirectory() ||
-      !ownedByCurrentUser(details) ||
-      !hasPrivateMode(details, 0o700)
-    ) {
-      throw new ObservationFileError("Recorder session directory is unsafe.");
-    }
+    return fstatSync(descriptor);
   } finally {
-    await handle.close();
-  }
-}
-
-async function acquireAppendLock(path: string): Promise<() => Promise<void>> {
-  const lockPath = `${path}.append-lock`;
-  const deadline = process.hrtime.bigint() + APPEND_LOCK_TIMEOUT_NS;
-
-  while (true) {
-    let handle: FileHandle | undefined;
-    try {
-      handle = await open(
-        lockPath,
-        constants.O_WRONLY |
-          constants.O_CREAT |
-          constants.O_EXCL |
-          (constants.O_NOFOLLOW ?? 0),
-        0o600,
-      );
-      const details = await handle.stat();
-      if (
-        !details.isFile() ||
-        details.nlink !== 1 ||
-        !ownedByCurrentUser(details) ||
-        !hasPrivateMode(details, 0o600)
-      ) {
-        throw new ObservationFileError("Observation append lock is unsafe.");
-      }
-      const acquiredHandle = handle;
-      return async () => {
-        await acquiredHandle.close();
-        await unlink(lockPath);
-      };
-    } catch (error) {
-      if (handle !== undefined) {
-        await handle.close().catch(() => undefined);
-        await unlink(lockPath).catch(() => undefined);
-      }
-      if (
-        !hasErrorCode(error, "EEXIST") ||
-        process.hrtime.bigint() >= deadline
-      ) {
-        throw error;
-      }
-      await delay(10);
-    }
+    closeSync(descriptor);
   }
 }
 
@@ -289,13 +243,5 @@ function hasPrivateMode(
   return (
     process.platform === "win32" ||
     (details.mode & 0o777) === expected
-  );
-}
-
-function hasErrorCode(error: unknown, code: string): boolean {
-  return (
-    error instanceof Error &&
-    "code" in error &&
-    (error as NodeJS.ErrnoException).code === code
   );
 }

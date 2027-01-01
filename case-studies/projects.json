@@ -1,0 +1,70 @@
+[
+  {
+    "name": "all-contributors/app",
+    "commit": "f55d44e917c1cb631fdb4c9beb17412ae97365a6",
+    "manifest": "app.yml",
+    "install": ["npx", "--yes", "pnpm@12.31.0", "install", "--ignore-scripts", "--frozen-lockfile"],
+    "test": ["npx", "vitest", "run"]
+  },
+  {
+    "name": "wip/app",
+    "commit": "647b435af52141cf6cad6a3f8a0cef74cb5cab66",
+    "manifest": "app.yml",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "test": ["npx", "tap", "test/**/*-test.js", "--disable-coverage"]
+  },
+  {
+    "name": "electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "install": ["node", ".yarn/releases/yarn-4.10.3.cjs", "install", "--immutable"],
+    "test": ["npx", "vitest", "run"]
+  },
+  {
+    "name": "electron/trop",
+    "commit": "845cc153768a9f9fd31fad82a68ea464b0d0d83f",
+    "install": ["node", ".yarn/releases/yarn-4.10.3.cjs", "install", "--immutable"],
+    "test": ["npx", "vitest", "run", "--exclude", "spec/sandbox-server.spec.ts"]
+  },
+  {
+    "name": "release-drafter/release-drafter",
+    "commit": "51873b0199307c8541ec8abb6a583fbcdb6ddfa9",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "test": ["npx", "vp", "test", "--run"]
+  },
+  {
+    "name": "googleapis/release-please",
+    "commit": "914574e05d113ecf8e51087066ac44c1c7142065",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "build": ["npx", "tsc", "-p", "."],
+    "test": ["npx", "mocha", "--recursive", "--timeout=5000", "build/test"]
+  },
+  {
+    "name": "semantic-release/github",
+    "commit": "00e9b6e74115cb01735b5df681394a0b86640387",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "options": ["--api-url", "https://api.github.local"],
+    "test": ["npx", "ava"]
+  },
+  {
+    "name": "renovatebot/renovate",
+    "commit": "97fba23c708d2a906c1045d6f8affbf9b274be91",
+    "install": ["npx", "--yes", "pnpm@11.29.1", "install", "--ignore-scripts", "--frozen-lockfile", "--config.engine-strict=false", "--config.runtime-on-fail=ignore"],
+    "build": ["node", "tools/generate-imports.mjs"],
+    "test": ["npx", "vitest", "run", "--coverage.enabled=false", "lib/modules/platform/github", "lib/util/http/github.spec.ts", "lib/modules/datasource/github"]
+  },
+  {
+    "name": "github/safe-settings",
+    "commit": "548f2017ef1cf9e6f295fb3b7cf921144e6532ee",
+    "manifest": "app.yml",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "options": ["--api-url", "http://127.0.0.1"],
+    "test": ["node", "--test", "test/integration/**/*.test.js"]
+  },
+  {
+    "name": "repository-settings/app",
+    "commit": "d8cdaf1858485e5c3050b6a7cd39ee4f574d980f",
+    "install": ["npm", "ci", "--ignore-scripts"],
+    "test": ["npx", "cucumber-js", "test/integration", "--profile", "noWip"],
+    "randomRequestCount": true
+  }
+]

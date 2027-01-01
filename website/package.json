@@ -4,8 +4,8 @@
   "private": true,
   "packageManager": "pnpm@10.28.2",
   "scripts": {
-    "build": "next build",
-    "dev": "next dev",
+    "build": "next build --webpack",
+    "dev": "next dev --webpack",
     "postinstall": "fumadocs-mdx",
     "start": "serve out",
     "typecheck": "next typegen && fumadocs-mdx && tsc --noEmit"

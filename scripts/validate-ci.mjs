@@ -314,6 +314,7 @@ function validateDocumentationWorkflow(content) {
     [/^\s{2}contents:\s*read\s*$/mu, "Documentation deployment needs contents: read."],
     [/^\s{2}pages:\s*write\s*$/mu, "Documentation deployment needs pages: write."],
     [/^\s{2}id-token:\s*write\s*$/mu, "Documentation deployment needs id-token: write."],
+    [/^\s+run:\s*pnpm install --frozen-lockfile --ignore-scripts\s*$/mu, "Documentation deployment must install the frozen GrantTrace lockfile."],
     [/^\s+run:\s*pnpm docs:typecheck\s*$/mu, "Documentation deployment must typecheck the site."],
     [/^\s+run:\s*pnpm docs:build\s*$/mu, "Documentation deployment must build the site."],
     [/^\s+run:\s*pnpm docs:validate\s*$/mu, "Documentation deployment must validate the export."],

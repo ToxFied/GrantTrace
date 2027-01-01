@@ -85,7 +85,7 @@ describe("raw installation-token response validation", () => {
     expectErrorCode(
       {
         ...validResponse("token"),
-        permissions: { issues: "admin", metadata: "read" },
+        permissions: { issues: "owner", metadata: "read" },
       },
       "invalid_token_response",
     );

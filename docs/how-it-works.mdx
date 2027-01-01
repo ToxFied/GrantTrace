@@ -1,111 +1,98 @@
 ---
-title: How GrantTrace works
-description: Understand scenario coverage, evidence sources, and deterministic solving.
+title: How it works
+description: From an HTTP request in a test to a reviewed permission in a lockfile.
 ---
 
-## The claim
+## Recording
 
-GrantTrace answers a narrow question:
+`granttrace record triage -- npm test` starts your command with a small preload
+in `NODE_OPTIONS`. The preload watches three places:
 
-> Which GitHub App REST permissions do these named, recorded scenarios
-> demonstrably require?
+- the global `fetch`
+- the one line in `@octokit/request` where every Octokit call goes out, so a
+  `fetch` replaced in a test or passed as an option still counts, also under
+  Jest, Vitest and tsx, which load modules their own way
+- Node's own diagnostics channel for `node:http`, which axios, got and nock go
+  through
 
-That boundary matters. GrantTrace does not infer unexecuted paths, intercept
-arbitrary HTTP traffic, inspect GraphQL, or prove that production behavior is
-fully covered. Automatic recording observes supported Node.js global `fetch`
-calls to exactly `https://api.github.com`, including standard Octokit traffic.
-Off-origin requests are ignored even when a response imitates GitHub's
-permission header. Requests that bypass the global-fetch path are outside the
-result unless they use GrantTrace's explicit adapter.
+It only watches. Your requests, responses and errors pass through unchanged, and
+a request that crosses two of these places is counted once.
 
-## Scenarios make coverage explicit
+Only `api.github.com` and `uploads.github.com` matter, plus a stand-in server if
+you name one with `--api-url`. Everything else is ignored, even if a response
+carries GitHub's permission header.
 
-Each recording has a stable, lowercase scenario name such as `issue-triage`.
-Routes in the contract retain the names of the scenarios that exercised them.
-This lets a reviewer tell the difference between a permission change and a
-coverage change.
+## From URL to route
 
-Local recordings are kept under `.granttrace/observations/`. They are input to
-`check`, not an append-only history. Recording the same name replaces its
-previous successful observation set.
+`https://api.github.com/repos/acme/api/issues/42/comments` is matched against
+GitHub's documented routes and becomes:
 
-`record` then solves the aggregate contract and presents the same diff as
-`check`. An interactive terminal can explicitly accept it in place. A
-noninteractive run never accepts and exits `6` when review is required.
+```text
+GET /repos/{owner}/{repo}/issues/{issue_number}/comments
+```
 
-## Two evidence sources
+That template, the status and the permission requirement are all that gets
+written. The URL never reaches the disk. When nothing matches, the recording says
+"not a documented GitHub REST route" and keeps no part of the path.
 
-For every recognized canonical route, GrantTrace can use:
+## Requirements
 
-1. GitHub's runtime `X-Accepted-GitHub-Permissions` response header, accepted
-   by automatic capture only from `https://api.github.com`.
-2. A pinned offline catalog reviewed against official GitHub documentation for
-   API version `2026-03-10`.
+Two sources say what a route needs:
 
-When both sources exist, they must agree after canonicalization. Agreement
-keeps both provenance labels. Disagreement, malformed runtime evidence, an
-unknown route, or an unsupported API blocks the contract.
+1. the `X-Accepted-GitHub-Permissions` header on GitHub's response
+2. the [catalog](/docs/catalog) built from GitHub's documentation
 
-A missing runtime header may fall back only to a known catalog entry. Missing
-evidence never means “no permission required.”
+With mocked responses there is usually no header, and the catalog is enough. When
+both exist they must agree. If they don't, GrantTrace reports the contradiction
+and picks neither.
 
-Off-origin traffic does not create an automatic observation and cannot force a
-runtime/catalog contradiction. This origin boundary prevents a local or
-third-party server from manufacturing GitHub runtime evidence.
-
-## Permission alternatives stay exact
-
-GitHub expresses requirements as disjunctive normal form:
+GitHub's header uses `,` for "and" and `;` for "or":
 
 ```text
 issues=write; pull_requests=write
 ```
 
-The semicolon means OR. A comma means AND:
+This route works with either permission. GrantTrace keeps it that way and never
+shortens it to a list of two.
 
-```text
-contents=read, pull_requests=read
-```
+## Solving
 
-Within a permission, `write` satisfies `read`. Different permission names are
-not interchangeable.
+Given every route, the solver finds all permission sets that cover them and can't
+be reduced. If a test comments on an issue and opens a pull request, there is one
+such set, because the `pull_requests: write` it needs anyway also covers the
+comment.
 
-GrantTrace retains every nondominated sufficient assignment in
-`permissionFrontier`. For a new contract, it selects one deterministic default
-assignment by preferring:
+When several sets remain, the default is the one with the fewest `write`
+permissions, then the lowest total access, then the fewest permissions, then
+alphabetical order. `granttrace frontier list` shows the others and
+`granttrace frontier select` picks one.
 
-1. fewer write permissions;
-2. lower total access weight;
-3. fewer distinct permissions; and
-4. lexical order.
+Every App has `metadata: read`, so it is assumed and never listed.
 
-This is a stable default review policy, not a universal definition of optimal
-access. `granttrace frontier list` displays every complete candidate, and
-`granttrace frontier select NUMBER` can explicitly persist another candidate
-as `selectedPermissions`. Checks retain that choice while it remains in the
-recomputed frontier. If it becomes invalid, the deterministic default appears
-as an ordinary blocking contract diff and still requires explicit acceptance.
+## The contract
 
-## What gets committed
+`granttrace.lock.json` holds the scenario names, the routes, what each one needs
+and why, the selected permissions, and the catalog version. It has no timestamps,
+commands or paths. The same tests produce the same bytes on any machine, so every
+line in a diff means something changed.
 
-`granttrace.lock.json` contains:
+Nothing is accepted without a person. `record` asks in a terminal, and
+`check --accept` is refused in CI.
 
-- tool, API, schema, and catalog identity;
-- scenario names and canonical route templates;
-- canonical permission requirements and evidence provenance;
-- route-to-scenario attribution;
-- selected permissions and the full nondominated frontier;
-- separately documented manual keeps; and
-- safe blocking findings.
+## Auditing an App
 
-The mandatory `metadata:read` baseline participates in solving and live-token
-validation but is not presented as observed selected access.
+`granttrace audit app.yml` compares the contract with what the App is granted. It
+reads a Probot `app.yml`, a GitHub App manifest, or the JSON from `GET /app`.
 
-## What stays local
+Webhook events count too. Subscribing to `issue_comment` takes `issues: read`
+even when no request needs it, so an audit that looked only at requests would
+tell you to remove a permission the App depends on.
 
-GrantTrace does not intentionally store raw URLs, query strings, request or
-response bodies, commands, tokens, private keys, owners, repositories, or
-resource identifiers in observations, contracts, or proof reports.
+Where a route accepts one of several permissions, the audit keeps the one the App
+already has.
 
-See the [protocol](/docs/protocol) for the normative model and
-[security and privacy](/docs/security) for the trust boundary.
+## Next
+
+- [Limitations](/docs/limitations), including which clients are seen
+- [Protocol](/docs/protocol) for the exact rules
+- [How it was built](/docs/case-study)

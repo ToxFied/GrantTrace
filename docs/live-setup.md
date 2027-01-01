@@ -139,7 +139,7 @@ npx granttrace doctor
 
 `doctor` checks:
 
-- Node 22 or newer;
+- Node.js 22.15 or newer;
 - private ignored local state and stale sessions;
 - whether `granttrace.lock.json` is valid schema v3 or needs migration; and
 - whether optional live configuration is complete and whether key providers
@@ -174,11 +174,8 @@ Live proof is Unix-like only because GrantTrace must be able to terminate and
 verify the managed child process group. Windows remains supported for package
 installation, recording, checking, analysis, and contract review.
 
-The standard Node global-`fetch` and Octokit path to exactly
-`https://api.github.com` is instrumented automatically. Off-origin responses
-cannot supply automatic permission evidence. Custom fetch implementations,
-transports, or runtimes need the
-[explicit fallback](/docs/instrument-octokit). The command must clean up every
+The recorder works as it does in `record`, and the same clients
+[aren't seen](/docs/limitations#what-the-recorder-sees). The command must clean up every
 resource it intentionally creates. `examples/live-issue-comment/scenario.ts`
 shows the reversible comment pattern.
 
@@ -229,9 +226,9 @@ After any failure:
 1. read the terminal's safe failure class and report state;
 2. inspect the disposable fixture manually for mutation residue;
 3. resolve any residue before another proof;
-4. fix the distinct cause—configuration, authentication, authorization,
+4. fix the distinct cause (configuration, authentication, authorization,
    hidden resource, rate limit, expiry, outage, test, timeout, contract
-   mismatch, or cleanup; and
+   mismatch, or cleanup); and
 5. rerun `granttrace doctor` before retrying.
 
 A cleanup failure is never an unqualified pass.

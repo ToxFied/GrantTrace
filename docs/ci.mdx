@@ -43,6 +43,13 @@ those revisions deliberately when upgrading them. It uses npm for portability;
 keep your project's existing package manager and lockfile if you use pnpm or
 Yarn instead.
 
+A change that needs more access fails like this:
+
+<DocsImage className="w-full max-w-[44rem]" src="/cli/02-check.png" alt="granttrace check reports that contents went from read to write because of PUT /repos/{owner}/{repo}/contents/{path}" />
+
+If the repository has an `app.yml`, add `npx granttrace audit app.yml` as a last
+step. It fails when the App is granted more or less than the contract needs.
+
 ## Never accept in CI
 
 `--no-review` is important when CI records multiple scenarios: it prevents the
@@ -58,7 +65,8 @@ mutation; their read-only list operations remain available. Exit `6` from the
 final check is the intended signal that a human must review permission or
 coverage drift locally and commit the resulting lockfile deliberately.
 
-`--github-step-summary` is explicit opt-in. It appends a safe Markdown report to
+`--github-step-summary` is explicit opt-in. It appends a Markdown report,
+which names the routes behind each permission change, to
 the absolute runner-provided `GITHUB_STEP_SUMMARY` file while preserving the
 normal text and exit code. Container jobs may mount that file outside
 `RUNNER_TEMP`; GrantTrace validates the target itself. For machine processing
@@ -74,9 +82,10 @@ This also applies when a previously selected permission-frontier candidate is
 no longer valid. CI reports the proposed deterministic fallback as a normal
 contract diff and never persists a replacement selection.
 
-Exit `7` means the evidence is unknown, unsupported, malformed, or
-contradictory. Fix the scenario or contribute an official-docs-backed catalog
-change; do not guess a permission and force the pipeline green.
+Exit `7` means a recording contains a request whose permissions GrantTrace can't
+know, and nobody has accepted it yet. [Troubleshooting](/docs/troubleshooting)
+explains each reason. To accept one on purpose, run
+`granttrace check --accept --allow-unknown` locally and commit the result.
 
 ## Keep live proof separate
 

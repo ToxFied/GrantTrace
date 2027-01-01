@@ -13,6 +13,7 @@ import {
   LocalOperationLockError,
   type LocalOperationLock,
 } from "../security/local-state.js";
+import type { PermissionLevel } from "../permissions/types.js";
 import type { CliContext } from "./context.js";
 import { writeLine } from "./context.js";
 import { ExitCode, type ExitCodeValue } from "./exit-codes.js";
@@ -169,7 +170,7 @@ async function executeFrontierOperation(
     return frontierExecution(
       ExitCode.usage,
       "stderr",
-      `GrantTrace frontier usage error: choose a candidate from 1 to ${contract.permissionFrontier.length}.`,
+      `GrantTrace frontier usage error: choose a number from 1 to ${contract.permissionFrontier.length}.`,
     );
   }
 
@@ -184,13 +185,13 @@ async function executeFrontierOperation(
       ExitCode.usage,
       "stderr",
       [
-        "GrantTrace frontier selection blocked",
+        "GrantTrace frontier blocked",
         "",
-        "The candidate duplicates access already recorded as a manual keep:",
+        "That set already includes access you recorded as a manual keep:",
         ...conflicts.map((conflict) => `  ${conflict.permission}`),
         "",
         "Next",
-        "  Remove the conflicting manual keep only if the frontier candidate should replace it.",
+        "  Remove the manual keep first if this set should replace it.",
         "",
       ].join("\n"),
     );
@@ -203,9 +204,9 @@ async function executeFrontierOperation(
       ExitCode.success,
       "stdout",
       [
-        "Permission frontier selection unchanged",
+        "Permission set unchanged",
         "",
-        `  Candidate ${operation.index} is already selected.`,
+        `  Set ${operation.index} is already selected.`,
         "",
       ].join("\n"),
     );
@@ -216,19 +217,18 @@ async function executeFrontierOperation(
     ExitCode.success,
     "stdout",
     [
-      "Permission frontier selection updated",
+      "Permission set updated",
       "",
-      "Previous selection",
+      "Before",
       ...renderAssignment(contract.selectedPermissions).map(
         (line) => `  ${line}`,
       ),
       "",
-      "Selected assignment",
-      `  Candidate ${operation.index} of ${contract.permissionFrontier.length}`,
+      "Now",
       ...renderAssignment(selected).map((line) => `  ${line}`),
       "",
       "Next",
-      "  Review and commit the granttrace.lock.json diff.",
+      "  Review and commit granttrace.lock.json.",
       "",
     ].join("\n"),
   );
@@ -258,12 +258,12 @@ function parseOperation(args: string[]): FrontierOperation | null {
 }
 
 function renderFrontier(contract: {
-  permissionFrontier: Array<Record<string, "read" | "write">>;
-  selectedPermissions: Record<string, "read" | "write">;
+  permissionFrontier: Array<Record<string, PermissionLevel>>;
+  selectedPermissions: Record<string, PermissionLevel>;
 }): string {
   const selectedKey = assignmentKey(contract.selectedPermissions);
   const lines = [
-    "Permission frontier (complete sufficient assignments)",
+    "Permission sets that cover the contract",
     "",
   ];
   contract.permissionFrontier.forEach((candidate, index) => {
@@ -273,7 +273,7 @@ function renderFrontier(contract: {
   });
   lines.push(
     "",
-    "To choose a different complete assignment:",
+    "Choose another with:",
     "  granttrace frontier select <number>",
     "",
   );
@@ -281,7 +281,7 @@ function renderFrontier(contract: {
 }
 
 function renderAssignment(
-  assignment: Record<string, "read" | "write">,
+  assignment: Record<string, PermissionLevel>,
 ): string[] {
   const permissions = Object.entries(assignment);
   return permissions.length === 0
@@ -291,16 +291,15 @@ function renderAssignment(
 
 function helpText(): string {
   return [
-    "List or select a complete permission-frontier assignment",
+    "Choose between equally small permission sets",
     "",
     "Usage",
     "  granttrace frontier list",
     "  granttrace frontier select <number>",
     "",
-    "Listing is read-only. Selection changes only selectedPermissions in the",
-    "accepted contract and must always name an existing numbered candidate.",
-    "Selection is refused when CI is enabled.",
-    "Review and commit the resulting granttrace.lock.json diff.",
+    "Some routes accept one of several permissions, so more than one set can",
+    "cover the same contract. Each listed set is complete and none is a subset of",
+    "another. Selecting one changes granttrace.lock.json and is refused in CI.",
     "",
   ].join("\n");
 }

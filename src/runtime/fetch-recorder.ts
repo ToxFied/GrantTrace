@@ -1,190 +1,111 @@
-import { appendObservation } from "../contract/observation-file.js";
-import type { Observation } from "../contract/observation.js";
 import type { RecorderConfig } from "../octokit/config.js";
 import {
-  parseAcceptedPermissionsHeader,
-  PermissionEvidenceError,
-} from "../permissions/header.js";
+  API_VERSION_HEADER,
+  PERMISSIONS_HEADER,
+  Recorder,
+} from "../recorder/recorder.js";
 import {
-  ApiVersionMismatchError,
-  RecorderPersistenceError,
-} from "../recorder/errors.js";
-import { isAutomaticCaptureSuppressed } from "../recorder/suppression.js";
-import { markRecorderLoaded } from "../recorder/state.js";
-import { GITHUB_API_VERSION } from "../version.js";
-import {
-  resolveRuntimeRoute,
-  type RuntimeRouteResolution,
-} from "./route.js";
+  isAutomaticCaptureSuppressed,
+  withoutAutomaticCapture,
+} from "../recorder/suppression.js";
+import { isGitHubUrl } from "./route.js";
 
-type FetchTarget = {
-  fetch: typeof globalThis.fetch;
-};
+type Fetch = typeof globalThis.fetch;
 
 export function installFetchRecorder(
   config: RecorderConfig,
-  target: FetchTarget = globalThis,
+  target: { fetch: Fetch } = globalThis,
+  recorder = new Recorder(config),
 ): () => void {
-  const originalFetch = target.fetch;
-  let writeQueue: Promise<void> = Promise.resolve();
-
-  markRecorderLoaded(config);
-
-  const instrumentedFetch = async function grantTraceFetch(
-    this: unknown,
-    input: Parameters<typeof fetch>[0],
-    init?: Parameters<typeof fetch>[1],
-  ): Promise<Response> {
-    if (isAutomaticCaptureSuppressed()) {
-      return originalFetch.call(this, input, init);
-    }
-
-    const method = effectiveMethod(input, init);
-    const resolution = resolveRuntimeRoute(method, input);
-    if (resolution.kind === "ignored") {
-      return originalFetch.call(this, input, init);
-    }
-
-    const pinnedInit =
-      resolution.kind === "unresolved" &&
-      resolution.reason === "unsupported_api"
-        ? init
-        : withPinnedApiVersion(input, init);
-    try {
-      const response = await originalFetch.call(this, input, pinnedInit);
-      const observation = createRuntimeObservation(
-        config,
-        resolution,
-        response.status,
-        response.headers.get("x-accepted-github-permissions"),
-      );
-      writeQueue = queueObservation(writeQueue, config, observation);
-      await writeQueue;
-      return response;
-    } catch (error) {
-      if (
-        error instanceof RecorderPersistenceError ||
-        error instanceof ApiVersionMismatchError
-      ) {
-        throw error;
-      }
-      const observation = createRuntimeObservation(
-        config,
-        resolution,
-        null,
-        null,
-      );
-      writeQueue = queueObservation(writeQueue, config, observation);
-      await writeQueue;
-      throw error;
-    }
-  };
-  target.fetch = instrumentedFetch;
+  const original = target.fetch;
+  const instrumented = recordFetch(recorder, original);
+  target.fetch = instrumented;
 
   return () => {
-    if (target.fetch === instrumentedFetch) {
-      target.fetch = originalFetch;
+    if (target.fetch === instrumented) {
+      target.fetch = original;
     }
+  };
+}
+
+/** Wraps any fetch-shaped function, real or mocked, without changing calls. */
+export function recordFetch(
+  recorder: Recorder,
+  original: Fetch,
+  onIgnored?: (input: Parameters<Fetch>[0]) => void,
+): Fetch {
+  return async function grantTraceFetch(
+    this: unknown,
+    input: Parameters<Fetch>[0],
+    init?: Parameters<Fetch>[1],
+  ): Promise<Response> {
+    if (isAutomaticCaptureSuppressed()) {
+      return original.call(this, input, init);
+    }
+    const resolution = recorder.resolve(effectiveMethod(input, init), input);
+    if (resolution.kind === "ignored") {
+      onIgnored?.(input);
+      return original.call(this, input, init);
+    }
+
+    const apiVersion = effectiveHeader(input, init, API_VERSION_HEADER);
+    const settle = recorder.start(() => ({ resolution, apiVersion }));
+    let response: Response;
+    try {
+      // A mock can call the real fetch underneath. Count that request once.
+      response = await withoutAutomaticCapture(() =>
+        original.call(this, input, init),
+      );
+    } catch (error) {
+      settle(null);
+      throw error;
+    }
+    settle({
+      status: response?.status,
+      permissions: isGitHubUrl(input)
+        ? responseHeader(response, PERMISSIONS_HEADER)
+        : null,
+    });
+    return response;
   };
 }
 
 function effectiveMethod(
-  input: Parameters<typeof fetch>[0],
-  init: Parameters<typeof fetch>[1],
+  input: Parameters<Fetch>[0],
+  init: Parameters<Fetch>[1],
 ): string {
-  if (init?.method !== undefined) {
-    return init.method;
-  }
-  return input instanceof Request ? input.method : "GET";
+  return init?.method ?? (isRequestLike(input) ? input.method : "GET");
 }
 
-function withPinnedApiVersion(
-  input: Parameters<typeof fetch>[0],
-  init: Parameters<typeof fetch>[1],
-): RequestInit {
-  const inheritedHeaders =
-    init?.headers ?? (input instanceof Request ? input.headers : undefined);
-  const headers = new Headers(inheritedHeaders);
-  const configured = headers.get("x-github-api-version");
-  if (
-    configured !== null &&
-    configured.trim() !== GITHUB_API_VERSION
-  ) {
-    throw new ApiVersionMismatchError();
-  }
-  headers.set("x-github-api-version", GITHUB_API_VERSION);
-  return { ...init, headers };
-}
-
-function createRuntimeObservation(
-  config: RecorderConfig,
-  resolution: Exclude<RuntimeRouteResolution, { kind: "ignored" }>,
-  status: number | null,
-  permissionHeader: string | null,
-): Observation {
-  if (resolution.kind === "unresolved") {
-    return {
-      schemaVersion: 1,
-      scenario: config.scenario,
-      method: resolution.method as Observation["method"],
-      routeTemplate: null,
-      status,
-      requirements: null,
-      evidenceSource: "none",
-      finding: resolution.reason,
-    };
-  }
-
-  if (permissionHeader === null) {
-    return {
-      schemaVersion: 1,
-      scenario: config.scenario,
-      method: resolution.route.method as Observation["method"],
-      routeTemplate: resolution.route.template,
-      status,
-      requirements: null,
-      evidenceSource: "none",
-      finding: "missing_evidence",
-    };
-  }
-
+function effectiveHeader(
+  input: Parameters<Fetch>[0],
+  init: Parameters<Fetch>[1],
+  name: string,
+): string | null {
+  const headers =
+    init?.headers ?? (isRequestLike(input) ? input.headers : undefined);
   try {
-    return {
-      schemaVersion: 1,
-      scenario: config.scenario,
-      method: resolution.route.method as Observation["method"],
-      routeTemplate: resolution.route.template,
-      status,
-      requirements: parseAcceptedPermissionsHeader(permissionHeader),
-      evidenceSource: "runtime_header",
-      finding: null,
-    };
-  } catch (error) {
-    if (!(error instanceof PermissionEvidenceError)) {
-      throw error;
-    }
-    return {
-      schemaVersion: 1,
-      scenario: config.scenario,
-      method: resolution.route.method as Observation["method"],
-      routeTemplate: resolution.route.template,
-      status,
-      requirements: null,
-      evidenceSource: "none",
-      finding: "malformed_header",
-    };
-  }
-}
-
-async function queueObservation(
-  previous: Promise<void>,
-  config: RecorderConfig,
-  observation: Observation,
-): Promise<void> {
-  try {
-    await previous;
-    await appendObservation(config.observationsFile, observation);
+    return new Headers(headers).get(name);
   } catch {
-    throw new RecorderPersistenceError();
+    // The request itself reports invalid headers.
+    return null;
   }
+}
+
+// Mocks often return `{ ok: true, json() {} }` with no headers at all.
+function responseHeader(response: unknown, name: string): unknown {
+  if (typeof response !== "object" || response === null) {
+    return null;
+  }
+  const headers = (response as Partial<Response>).headers;
+  return typeof headers?.get === "function" ? headers.get(name) : null;
+}
+
+function isRequestLike(input: unknown): input is Request {
+  return (
+    typeof input === "object" &&
+    input !== null &&
+    "url" in input &&
+    "method" in input
+  );
 }

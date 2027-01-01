@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { buildContract } from "../../src/contract/build.js";
@@ -7,76 +9,82 @@ import {
   githubPermissionCatalog,
 } from "../../src/evidence/catalog.js";
 
+import {
+  GITHUB_REST_ROWS,
+  GITHUB_REST_SOURCE,
+} from "../../src/evidence/github-rest.generated.js";
+import {
+  canonicalDNFKey,
+  canonicalizeDNF,
+} from "../../src/permissions/canonical.js";
+import { parseAcceptedPermissionsHeader } from "../../src/permissions/header.js";
+import { isSyntacticallySafeTemplate } from "../../src/routes/canonical.js";
+import handReviewed from "../fixtures/catalog/hand-reviewed.json" with { type: "json" };
+
 const metadataRoute = "/repos/{owner}/{repo}";
 const commentRoute =
   "/repos/{owner}/{repo}/issues/{issue_number}/comments";
 
 describe("public-beta GitHub REST catalog", () => {
-  it("pins a reviewable 49-route identity to the selected API version", () => {
-    expect(GITHUB_REST_CATALOG_ENTRIES).toHaveLength(49);
+  it("matches the checksum it was generated with", () => {
+    const checksum = createHash("sha256").update(GITHUB_REST_ROWS).digest("hex");
     expect(githubPermissionCatalog.identity).toEqual({
       source: "github-docs",
-      version: "2026-03-10.20260723.1",
-      checksum:
-        "sha256:bff9744ff9658e3f2e01d65441ab2415be25a1553855c786af5d6ec68a2f716d",
+      version: `2026-03-10.${GITHUB_REST_SOURCE.date.replaceAll("-", "")}`,
+      checksum: `sha256:${checksum}`,
     });
-
-    const routeKeys = GITHUB_REST_CATALOG_ENTRIES.map(
-      (entry) => `${entry.method} ${entry.template}`,
-    );
-    expect(new Set(routeKeys).size).toBe(routeKeys.length);
-    expect(
-      GITHUB_REST_CATALOG_ENTRIES.every(
-        (entry) =>
-          entry.documentation.startsWith("https://docs.github.com/en/rest/") &&
-          entry.documentation.includes("apiVersion=2026-03-10#"),
-      ),
-    ).toBe(true);
   });
 
-  it("covers the advertised repository workflow families", () => {
-    const routeKeys = new Set(
-      GITHUB_REST_CATALOG_ENTRIES.map(
-        (entry) => `${entry.method} ${entry.template}`,
-      ),
-    );
-
-    expect(routeKeys.size).toBe(49);
-    for (const route of [
-      "GET /repos/{owner}/{repo}",
-      "POST /repos/{owner}/{repo}/issues",
-      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
-      "POST /repos/{owner}/{repo}/pulls",
-      "POST /repos/{owner}/{repo}/pulls/{pull_number}/reviews",
-      "GET /repos/{owner}/{repo}/contents/{path}",
-      "POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches",
-      "POST /repos/{owner}/{repo}/check-runs",
-      "POST /repos/{owner}/{repo}/statuses/{sha}",
-      "GET /repos/{owner}/{repo}/releases/latest",
-    ]) {
-      expect(routeKeys.has(route), route).toBe(true);
+  it("holds well-formed, canonical rows", () => {
+    expect(GITHUB_REST_CATALOG_ENTRIES.length).toBeGreaterThan(1_200);
+    for (const entry of GITHUB_REST_CATALOG_ENTRIES) {
+      const route = `${entry.method} ${entry.template}`;
+      expect(isSyntacticallySafeTemplate(entry.template), route).toBe(true);
+      expect(["app", "client", "installation", "public", "unsupported", "user"]).toContain(
+        entry.token,
+      );
+      expect(entry.documentation).toMatch(
+        /^https:\/\/docs\.github\.com\/en\/rest\/[a-z-]+\/[a-z-]+\?apiVersion=2026-03-10#\S+$/u,
+      );
+      if (entry.alternatives !== null) {
+        expect(canonicalizeDNF(entry.alternatives), route).toEqual(
+          entry.alternatives,
+        );
+      }
     }
   });
 
-  it("excludes routes whose permission requirements depend on request details", () => {
+  // These 49 were reviewed by hand against docs.github.com before the catalog
+  // was generated, so they check the generator independently.
+  it.each(handReviewed)("agrees with the hand review of $route", (reviewed) => {
+    const entry = GITHUB_REST_CATALOG_ENTRIES.find(
+      ({ method, template }) => `${method} ${template}` === reviewed.route,
+    );
+    expect(entry?.alternatives).toEqual(
+      parseAcceptedPermissionsHeader(reviewed.requirement),
+    );
+    expect(entry?.documentation).toBe(reviewed.documentation);
+  });
+
+  it("keeps AND and OR apart where a flat list would mislead", () => {
+    const requirement = (method: string, template: string) => {
+      const dnf = githubPermissionCatalog.lookup({ method, template });
+      return dnf === null ? null : canonicalDNFKey(dnf);
+    };
+    expect(requirement("GET", "/repos/{owner}/{repo}/stargazers")).toBe(
+      "contents=write;metadata=read",
+    );
+    expect(requirement("POST", "/repos/{owner}/{repo}/forks")).toBe(
+      "administration=write,contents=read;contents=read,repository_creation=write",
+    );
+    expect(requirement("PUT", "/repos/{owner}/{repo}/contents/{path}")).toBe(
+      "contents=write;contents=write,workflows=write",
+    );
     expect(
-      githubPermissionCatalog.lookup({
-        method: "GET",
-        template: "/users/{username}",
-      }),
-    ).toBeNull();
+      requirement("POST", "/app/installations/{installation_id}/access_tokens"),
+    ).toBe("");
     expect(
-      githubPermissionCatalog.lookup({
-        method: "PUT",
-        template: "/repos/{owner}/{repo}/contents/{path}",
-      }),
-    ).toBeNull();
-    expect(
-      githubPermissionCatalog.lookup({
-        method: "PUT",
-        template:
-          "/repos/{owner}/{repo}/contents/.github/workflows/{path}",
-      }),
+      requirement("POST", "/repos/{owner}/{repo}/releases/{release_id}/assets"),
     ).toBeNull();
   });
 
@@ -123,7 +131,6 @@ describe("public-beta GitHub REST catalog", () => {
 
   it("fails closed for excluded global and identity-shaped routes", () => {
     for (const route of [
-      { method: "GET", template: "/user" },
       { method: "GET", template: "/repos/example/private-repository" },
       {
         method: "GET",

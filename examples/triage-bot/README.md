@@ -1,71 +1,72 @@
-# Triage bot example
+# Triage bot
 
-This small consumer shows the complete GrantTrace loop for a bot that posts a
-standard acknowledgement when an issue enters triage.
+A small GitHub App that labels new issues, with ordinary tests and an `app.yml`
+that asks for too much.
 
-It includes:
+- [`src/triage.ts`](src/triage.ts) reads a config file, adds a label and posts a
+  comment.
+- [`triage.test.ts`](triage.test.ts) tests it with a fake `fetch`. It has no
+  GrantTrace code and needs no GitHub account.
+- [`app.yml`](app.yml) lists the permissions the App asks for.
+- [`granttrace.lock.json`](granttrace.lock.json) is the accepted contract.
 
-- [`src/triage.ts`](src/triage.ts), the application behavior;
-- [`triage.test.ts`](triage.test.ts), a focused unit test;
-- [`scenario.ts`](scenario.ts), a hermetic integration scenario;
-- [`expected-output.txt`](expected-output.txt), the review a maintainer sees;
-  and
-- [`granttrace.lock.json`](granttrace.lock.json), the accepted contract that
-  belongs in Git.
+## Run it
 
-No GitHub account or credential is needed. The scenario uses GrantTrace's
-explicit Octokit adapter because it intentionally replaces GitHub with a local
-HTTP fixture. The fixture does not imitate GitHub's permission header, so the
-contract uses only the pinned official-docs catalog.
-
-In a normal application that calls `https://api.github.com` through standard
-Octokit, the automatic recorder needs no source change.
-
-## Run the test
-
-From the repository root:
+From the repository root, build GrantTrace once and go to the example:
 
 ```bash
-node --import tsx --test examples/triage-bot/triage.test.ts
-```
-
-## Reproduce the contract
-
-Build GrantTrace once, then run the CLI with the example as the working
-directory:
-
-```bash
+pnpm install
 pnpm build
 cd examples/triage-bot
-node ../../dist/cli/bin.js record triage-comment -- \
-  node --import tsx scenario.ts
 ```
 
-Because the reviewed contract is already committed, this ends with
-`GrantTrace check passed`. It proves that the scenario still reproduces the
-checked-in artifact. [`expected-output.txt`](expected-output.txt) captures the
-first-adoption diff that was reviewed before that lock existed.
-
-The reproduced lock matches the committed file byte-for-byte. The concrete
-owner, repository, issue number, local port, response body, and synthetic token
-do not appear in it. In a new consumer project, the initial noninteractive run
-would print the review diff and exit `6`; acceptance remains a separate local
-decision.
-
-## Add the check to CI
-
-In a consumer project, install the published beta once:
+Record the tests and compare them with the contract:
 
 ```bash
-pnpm add --save-dev granttrace@beta
+node ../../dist/cli/bin.js record triage -- node --import tsx --test triage.test.ts
 ```
 
-Then record the scenario and verify its accepted contract in CI:
+This ends with `GrantTrace check passed`. Now compare the contract with what the
+App asks for:
 
 ```bash
-pnpm exec granttrace record --no-review triage-comment -- \
-  pnpm test -- triage
-pnpm exec granttrace check
+node ../../dist/cli/bin.js audit app.yml
 ```
 
-CI detects a permission or coverage change but never accepts one.
+```text
+GrantTrace audit: changes required
+
+Granted permissions
+  ~ contents: write -> read  more than needed
+      GET /repos/{owner}/{repo}/contents/{path}
+  - pull_requests: write     nothing recorded needs it
+    issues: write
+      POST /repos/{owner}/{repo}/issues/{issue_number}/comments
+      POST /repos/{owner}/{repo}/issues/{issue_number}/labels
+
+Based on 1 recorded scenario and the events this App subscribes to.
+Code that no scenario runs can need more.
+```
+
+## Make it need more
+
+Add this to the end of `triage` in `src/triage.ts`, before the `return`:
+
+```ts
+await octokit.request("PATCH /repos/{owner}/{repo}/issues/{issue_number}", {
+  owner,
+  repo,
+  issue_number,
+  assignees: [owner],
+});
+await octokit.request("POST /repos/{owner}/{repo}/git/refs", {
+  owner,
+  repo,
+  ref: `refs/heads/issue-${issue_number}`,
+  sha: "0".repeat(40),
+});
+```
+
+Record again. The new branch turns `contents: read` into `contents: write`, so
+the check exits 6 and names `POST /repos/{owner}/{repo}/git/refs`. The new
+assignee needs nothing more, because the App already writes to issues.

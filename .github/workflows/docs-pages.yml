@@ -5,7 +5,11 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/docs-pages.yml"
+      - "case-studies/**"
       - "docs/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "src/**"
       - "website/**"
   workflow_dispatch:
   public:
@@ -41,6 +45,10 @@ jobs:
 
       - name: Enable the pinned package manager
         run: corepack enable
+
+      # The playground on the landing page runs GrantTrace's own solver.
+      - name: Install GrantTrace dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Install documentation dependencies
         run: pnpm --dir website install --frozen-lockfile

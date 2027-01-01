@@ -5,33 +5,27 @@ description: Commands, options, scenario naming, timeouts, and exit codes.
 
 ## Commands
 
-| Command                             | Purpose                                                   |
-| ----------------------------------- | --------------------------------------------------------- |
-| `granttrace init`                   | Explicitly create private ignored local state             |
-| `granttrace doctor`                 | Diagnose local and optional live prerequisites safely     |
-| `granttrace doctor --repair`        | Remove only a lock that is proven stale and safe          |
-| `granttrace record NAME -- COMMAND` | Auto-initialize, record one scenario, and review its diff |
-| `granttrace scenario list`          | List local scenario recordings                            |
-| `granttrace scenario inspect NAME`  | Inspect one recording's permissions, routes, and evidence |
-| `granttrace scenario remove NAME`   | Remove one local recording                                |
-| `granttrace check`                  | Compare all recordings with the accepted contract         |
-| `granttrace check --accept`         | Atomically accept the reviewed contract                   |
-| `granttrace frontier list`          | List complete nondominated permission assignments         |
-| `granttrace frontier select NUMBER` | Explicitly choose one listed assignment                   |
-| `granttrace keep add/remove/list`   | Manage reasoned, unproven access                          |
-| `granttrace prove NAME -- COMMAND`  | Prove one accepted scenario live                          |
-| `granttrace analyze OBSERVATIONS`   | Inspect one lower-level NDJSON file                       |
-| `granttrace help COMMAND`           | Show help for one command                                 |
-| `granttrace --version`              | Print the installed GrantTrace version                    |
+| Command | What it does |
+| --- | --- |
+| `record NAME -- COMMAND` | Run a command, save its GitHub requests, review the result |
+| `check` | Compare the recordings with the accepted contract |
+| `audit FILE` | Compare what an App is granted with the contract |
+| `explain TARGET` | Show what one request, Octokit method or webhook event needs |
+| `scenario list`, `inspect`, `remove` | Manage recordings |
+| `frontier list`, `select` | Choose between equally small permission sets |
+| `keep add`, `remove`, `list` | Record permissions no test covers |
+| `prove NAME -- COMMAND` | Rerun a scenario against GitHub with only its permissions |
+| `doctor` | Diagnose local state and live-proof setup |
+| `init` | Create local state without recording |
+| `analyze FILE` | Read one recording file without writing |
 
-Run `granttrace <command> --help` or `granttrace help <command>` for complete
-usage. Close command-name typos produce one safe suggestion without reflecting
-the original argument back to the terminal.
+`granttrace help COMMAND` prints the usage of each.
 
 ## `record`
 
 ```text
-granttrace record [--no-review] <name> [--timeout 15m] -- <command> [args...]
+granttrace record <name> [--api-url <url>] [--show-unknown] [--no-review]
+                  [--timeout 15m] -- <command> [args...]
 ```
 
 The scenario name is 1–64 lowercase letters, numbers, hyphens, or underscores.
@@ -47,16 +41,25 @@ private `.granttrace/` state and adds it to `.gitignore` before launching the
 child. Unsafe, symlinked, or stale existing state still blocks execution
 instead of being silently repaired.
 
-For the standard Node.js path, GrantTrace injects a preload that observes
-supported GitHub REST requests through global `fetch`, including requests from
-standard Octokit clients. Automatic capture observes only the exact
-`https://api.github.com` origin and ignores off-origin responses even when they
-include a permission-like header. Custom fetch implementations, transports,
-unusual runtimes, and subprocesses that discard the injected Node options need
-the [explicit fallback](/docs/instrument-octokit).
+GrantTrace loads a preload into the child through `NODE_OPTIONS`. It records
+requests to `api.github.com` and `uploads.github.com` made with `fetch`, Octokit
+or anything built on `node:http`. [Limitations](/docs/limitations#what-the-recorder-sees)
+lists what it misses.
+
+`--api-url` also records requests to a server that stands in for
+`api.github.com`, such as `http://localhost:3000` or `https://api.github.local`.
+A path such as `/api/v3` is allowed and is left out when matching routes. On a
+loopback address, leave out the port to match any port. Permission headers from
+such a server are ignored, and its address is never saved. When Octokit calls
+another host and the option is missing, `record` prints the one to use.
+
+`--show-unknown` prints the method and path of each request that matches no
+documented route, without its query string. Use it to find a typo. The path goes
+to the terminal only and can contain repository names, so leave it out in public
+CI logs.
 
 After a successful recording, `record` calculates and prints the aggregate
-contract diff. If the diff is safe and stdin and stdout are interactive TTYs,
+contract diff. If nothing in it is unknown and stdin and stdout are interactive TTYs,
 it asks for explicit acceptance with a default of no. In noninteractive
 environments it never prompts or accepts; a semantic change exits `6`.
 
@@ -93,12 +96,18 @@ coverage change before accepting it.
 ## `check`
 
 ```text
-granttrace check [--accept] [--format <text|json|markdown>]
-                 [--github-step-summary]
+granttrace check [--accept [--allow-unknown]]
+                 [--format <text|json|markdown>] [--github-step-summary]
                  [--observations <path>] [--lock <path>]
 ```
 
-Without `--accept`, the command never changes the contract. The path flags are
+Without `--accept`, the command never changes the contract. `--allow-unknown`
+also accepts requests whose permissions can't be known, such as GraphQL. They
+stay listed in the contract. Later checks pass with them and exit 7 only for a
+new one.
+
+A newer GrantTrace or catalog version doesn't fail a check by itself. It does
+when a route's requirement or the selected permissions changed. The path flags are
 advanced overrides for inspecting a different observation directory or
 contract file.
 
@@ -112,7 +121,8 @@ format.
 The JSON object has `schemaVersion: 1`, a stable `status`, `exitCode`, an
 enumerated `reason` or `null`, aggregate `summary` counts, observed permissions,
 manual keeps without their free-form reasons, the mandatory baseline, a
-categorized `changes` object, safe findings, and migration identifiers. Arrays
+categorized `changes` object in which each permission change lists the routes
+that need it in `neededBy`, safe findings, and migration identifiers. Arrays
 use the deterministic contract and diff ordering. JSON and Markdown deliberately
 omit scenario names, repository and resource identities, raw URLs, commands,
 credentials, manual reasons, paths, and raw error messages.
@@ -121,7 +131,7 @@ redacted, including syntactically valid user-supplied manual-keep keys. Use real
 GitHub permission names and never encode an identity, tenant, repository, path,
 or secret in a permission name.
 Only templates recognized by the pinned catalog are included; any other route
-template is represented as `null` in JSON and an em dash in Markdown.
+template is `null` in JSON and "a route outside the catalog" in Markdown.
 
 `--github-step-summary` explicitly opts in to appending the same safe Markdown
 report to the file named by `GITHUB_STEP_SUMMARY`. It works only when
@@ -149,6 +159,48 @@ complete member of the recomputed frontier. If evidence makes it invalid, the
 deterministic default is proposed through the usual exit-`6` review. Only an
 explicit interactive confirmation or `check --accept` persists that proposal.
 
+## `audit`
+
+```text
+granttrace audit <file> [--format <text|json>]
+```
+
+The file can be a Probot `app.yml`, a GitHub App manifest, or JSON from `GET /app`
+or `GET /app/installations/{installation_id}`. It is compared with the accepted
+`granttrace.lock.json`.
+
+| Mark | Meaning |
+| --- | --- |
+| `+` | needed but not granted |
+| `~` | granted `write` where `read` is enough |
+| `-` | nothing recorded needs it |
+| none | needed as granted, or covered by a manual keep |
+
+Events the App subscribes to count as well, because GitHub requires a permission
+for most of them. The command exits 6 when something should change and never
+writes anything.
+
+Recordings cover only what ran. Treat `-` as a question for the team before you
+remove a permission.
+
+## `explain`
+
+```text
+granttrace explain [METHOD] <path or URL>
+granttrace explain <Octokit method>
+granttrace explain <webhook event>
+```
+
+Works without a project, a recording or a network connection.
+
+```bash
+npx granttrace explain GET /repos/acme/api/commits/main/check-runs
+npx granttrace explain issues.createComment
+npx granttrace explain issue_comment
+```
+
+An unknown route, method or event exits 2.
+
 ## `frontier`
 
 ```text
@@ -168,7 +220,7 @@ and it is refused in CI. `list` remains available because it does not mutate.
 ## `keep`
 
 ```text
-granttrace keep add <permission>:<read|write> --reason <text>
+granttrace keep add <permission>:<read|write|admin> --reason <text>
 granttrace keep remove <permission>
 granttrace keep list
 ```
@@ -191,8 +243,8 @@ durations accept `ms`, `s`, or `m` with an effective one-second minimum.
 ## `doctor`
 
 `FAIL` blocks local execution. `WARN` means an attempted optional live setup is
-incomplete or unsafe but does not block offline record/check work. `INFO` means
-optional live proof is not configured. Stale sessions are a `FAIL`: inspect the
+incomplete or unsafe but does not block offline record/check work. `INFO` needs
+no action: nothing is recorded yet, or live proof isn't set up. Stale sessions are a `FAIL`: inspect the
 artifact and any possible mutation residue before removing it and retrying.
 
 `doctor --repair` is intentionally narrow. It removes an owned, private
@@ -208,15 +260,14 @@ empty locks, symlinks, unsafe modes, and unexpected files are never removed.
 | ----: | ---------------------------------------------------------------------- |
 |   `0` | Success                                                                |
 |   `2` | Invalid command usage                                                  |
-|   `3` | No supported operation was observed                                    |
+|   `3` | No GitHub request was observed                                          |
 |   `4` | Child test failed, timed out, or could not start                       |
 |   `5` | Invalid or unsafe artifact, configuration failure, or analysis failure |
-|   `6` | Contract review or schema migration required                           |
-|   `7` | Unknown, unsupported, malformed, or contradictory evidence             |
+|   `6` | A contract needs review, or an audit found something to change         |
+|   `7` | A request with unknown or contradictory permissions                    |
 |   `8` | Live proof, negative-control, or cleanup failure                       |
 | `130` | Child interrupted by a terminal signal                                 |
 
-Interactive TTY output uses restrained ANSI color for status, headings, and
-permission levels. Piped output, CI, JSON, and Markdown remain deterministic
+Interactive terminals get color. Piped output, CI, JSON, and Markdown remain deterministic
 plain text without ANSI styling. Set `NO_COLOR=1` to force plain terminal
 output.

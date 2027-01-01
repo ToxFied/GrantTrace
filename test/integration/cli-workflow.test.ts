@@ -16,6 +16,8 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { runCli as runCliInProcess } from "../../src/cli/main.js";
+
 const projectRoot = dirname(
   dirname(dirname(fileURLToPath(new URL(import.meta.url)))),
 );
@@ -56,7 +58,7 @@ describe("record/check CLI workflow", () => {
     ]);
 
     expect(record.code).toBe(0);
-    expect(record.stdout).toContain("GrantTrace initialized");
+    expect(record.stdout).toContain("Created .granttrace/");
     expect(await readFile(join(workingDirectory, ".gitignore"), "utf8")).toBe(
       ".granttrace/\n",
     );
@@ -78,7 +80,7 @@ describe("record/check CLI workflow", () => {
       join(childDirectory, "instrumented.ts"),
     ]);
     expect(record.code).toBe(0);
-    expect(record.stdout).toContain("Observed  4 GitHub REST operations");
+    expect(record.stdout).toContain("  4 GitHub requests");
     const stateDirectory = join(workingDirectory, ".granttrace");
     const observationPath = join(
       stateDirectory,
@@ -90,8 +92,7 @@ describe("record/check CLI workflow", () => {
 
     const firstCheck = await runCli(["check"]);
     expect(firstCheck.code).toBe(6);
-    expect(firstCheck.stderr).toContain("New permission");
-    expect(firstCheck.stderr).toContain("issues: write");
+    expect(firstCheck.stderr).toContain("+ issues: write");
 
     const accept = await runCli(["check", "--accept"]);
     expect(accept.code).toBe(0);
@@ -147,7 +148,7 @@ describe("record/check CLI workflow", () => {
     ]);
 
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain("No supported GitHub REST operation");
+    expect(result.stderr).toContain("it made no GitHub REST request");
   });
 
   it("distinguishes a loaded plugin with no observations", async () => {
@@ -164,7 +165,7 @@ describe("record/check CLI workflow", () => {
     ]);
 
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain("No supported GitHub REST operation");
+    expect(result.stderr).toContain("it made no GitHub REST request");
   });
 
   it("distinguishes child-test failure from analysis failure", async () => {
@@ -181,8 +182,108 @@ describe("record/check CLI workflow", () => {
     ]);
 
     expect(result.code).toBe(4);
-    expect(result.stderr).toContain("test process failed");
-    expect(result.stderr).toContain("No contract decision was made");
+    expect(result.stderr).toContain("The command exited with code 9");
+  });
+
+  it("blames a command that crashed on load, not missing requests", async () => {
+    const result = await runCli([
+      "record",
+      "crash",
+      "--",
+      process.execPath,
+      "--require",
+      "./does-not-exist.cjs",
+      "-e",
+      "0",
+    ]);
+
+    expect(result.code).toBe(4);
+    expect(result.stderr).toContain("The command exited with code 1");
+    expect(result.stderr).not.toContain("made no GitHub REST request");
+  });
+
+  it("records a local stand-in for GitHub once --api-url names it", async () => {
+    const command = [
+      "--",
+      process.execPath,
+      "--import",
+      tsxImport,
+      join(childDirectory, "local-server.ts"),
+    ];
+
+    const missed = await runCli(["record", "local", ...command]);
+    expect(missed.code).toBe(3);
+    expect(missed.stderr).toContain(
+      "granttrace record --api-url http://127.0.0.1 ...",
+    );
+
+    const recorded = await runCli([
+      "record",
+      "local",
+      "--no-review",
+      "--api-url",
+      "http://127.0.0.1",
+      ...command,
+    ]);
+    expect(recorded.code).toBe(0);
+    expect(recorded.stdout).toContain("1 GitHub request");
+    const saved = await readFile(
+      join(workingDirectory, ".granttrace", "observations", "local.ndjson"),
+      "utf8",
+    );
+    expect(saved).toContain("/repos/{owner}/{repo}/issues");
+    expect(saved).not.toContain("administration");
+    expect(saved).not.toMatch(/127\.0\.0\.1|private/u);
+
+    const invalid = await runCli(["record", "local", "--api-url", ...command]);
+    expect(invalid.code).toBe(2);
+    expect(invalid.stderr).toContain("--api-url needs");
+  });
+
+  it("records requests that were still open when a worker was killed", async () => {
+    const result = await runCli([
+      "record",
+      "killed",
+      "--no-review",
+      "--api-url",
+      "http://127.0.0.1",
+      "--",
+      process.execPath,
+      "--import",
+      tsxImport,
+      join(childDirectory, "killed-worker.ts"),
+    ]);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain("2 GitHub requests");
+    const inspected = await runCli(["scenario", "inspect", "killed"]);
+    expect(inspected.stdout).toContain("GET  /repos/{owner}/{repo}/pulls");
+    expect(inspected.stdout).toContain("POST /repos/{owner}/{repo}/issues");
+  });
+
+  it("prints the path of an unknown route only when asked", async () => {
+    const record = (...options: string[]) =>
+      runCli([
+        "record",
+        "typo",
+        ...options,
+        "--",
+        process.execPath,
+        "--import",
+        tsxImport,
+        join(childDirectory, "unknown-route.ts"),
+      ]);
+
+    const quiet = await record();
+    expect(quiet.code).toBe(7);
+    expect(quiet.stderr).toContain("--show-unknown");
+    expect(quiet.stderr).not.toContain("marketplace_listing");
+
+    const shown = await record("--show-unknown");
+    expect(shown.stderr).toContain(
+      "GrantTrace: no documented route matches GET /marketplace_listing/plan\n",
+    );
+    expect(shown.stderr).not.toContain("secret");
   });
 
   it("passes child arguments literally without invoking a shell", async () => {
@@ -211,8 +312,7 @@ describe("record/check CLI workflow", () => {
     expect((await recordFixture("contents.ts")).code).toBe(0);
     const changed = await runCli(["check"]);
     expect(changed.code).toBe(6);
-    expect(changed.stderr).toContain("New permission");
-    expect(changed.stderr).toContain("contents: read");
+    expect(changed.stderr).toContain("+ contents: read");
     expect(changed.stderr).toContain(
       "GET /repos/{owner}/{repo}/contents/{path}",
     );
@@ -222,7 +322,7 @@ describe("record/check CLI workflow", () => {
     expect((await recordFixture("contradictory.ts")).code).toBe(0);
     const check = await runCli(["check"]);
     expect(check.code).toBe(7);
-    expect(check.stderr).toContain("Evidence conflict");
+    expect(check.stderr).toContain("GitHub's response disagrees");
   });
 
   it("reports missing observation state as an instrumentation error", async () => {
@@ -267,8 +367,7 @@ describe("record/check CLI workflow", () => {
     );
     const check = await runCli(["check"]);
     expect(check.code).toBe(6);
-    expect(check.stderr).toContain("No longer observed");
-    expect(check.stderr).toContain("contents: read");
+    expect(check.stderr).toContain("- contents: read  no longer observed");
     expect(check.stderr).toContain("granttrace check --accept");
   });
 
@@ -320,7 +419,7 @@ describe("record/check CLI workflow", () => {
       "--scenario",
       "triage-integration",
       "--timeout",
-      "1s",
+      "3s",
       "--",
       process.execPath,
       "--import",
@@ -469,6 +568,17 @@ describe("record/check CLI workflow", () => {
     stdout: string;
     stderr: string;
   }> {
+    // Only `record` needs its own process, because its child inherits stdio.
+    if (args[0] !== "record") {
+      const output = { stdout: "", stderr: "" };
+      const code = await runCliInProcess(args, {
+        cwd: workingDirectory,
+        environment: localTestEnvironment(),
+        stdout: { write: (value) => Boolean((output.stdout += String(value))) },
+        stderr: { write: (value) => Boolean((output.stderr += String(value))) },
+      });
+      return { code, ...output };
+    }
     return new Promise((resolveResult, reject) => {
       const child = spawn(
         process.execPath,

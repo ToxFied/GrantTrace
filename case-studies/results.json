@@ -1,0 +1,535 @@
+[
+  {
+    "name": "all-contributors/app",
+    "commit": "f55d44e917c1cb631fdb4c9beb17412ae97365a6",
+    "requests": 151,
+    "routes": [
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/git/ref/{ref}",
+      "GET /repos/{owner}/{repo}/pulls",
+      "GET /users/{username}",
+      "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
+      "POST /repos/{owner}/{repo}/git/refs",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/pulls",
+      "PUT /repos/{owner}/{repo}/contents/{path}"
+    ],
+    "permissions": {
+      "contents": "write",
+      "pull_requests": "write"
+    },
+    "unaccounted": [],
+    "audit": [
+      {
+        "permission": "contents",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "issues",
+        "verdict": "excess",
+        "granted": "write",
+        "needed": "read"
+      },
+      {
+        "permission": "pull_requests",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      }
+    ]
+  },
+  {
+    "name": "electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "requests": 166,
+    "routes": [
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}",
+      "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/statuses/{sha}"
+    ],
+    "permissions": {
+      "pull_requests": "write",
+      "statuses": "write"
+    },
+    "unaccounted": []
+  },
+  {
+    "name": "electron/trop",
+    "commit": "845cc153768a9f9fd31fad82a68ea464b0d0d83f",
+    "requests": 283,
+    "routes": [
+      "DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}",
+      "GET /repos/{owner}/{repo}/branches",
+      "GET /repos/{owner}/{repo}/branches/{branch}",
+      "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "POST /repos/{owner}/{repo}/check-runs",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels"
+    ],
+    "permissions": {
+      "checks": "write",
+      "contents": "read",
+      "issues": "write"
+    },
+    "unaccounted": []
+  },
+  {
+    "name": "github/safe-settings",
+    "commit": "548f2017ef1cf9e6f295fb3b7cf921144e6532ee",
+    "requests": 472,
+    "routes": [
+      "DELETE /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
+      "DELETE /repos/{owner}/{repo}",
+      "DELETE /repos/{owner}/{repo}/collaborators/{username}",
+      "DELETE /repos/{owner}/{repo}/milestones/{milestone_number}",
+      "GET /app",
+      "GET /app/installations",
+      "GET /installation/repositories",
+      "GET /orgs/{org}/installation",
+      "GET /orgs/{org}/organization-roles",
+      "GET /orgs/{org}/organization-roles/{role_id}/teams",
+      "GET /orgs/{org}/teams/{team_slug}",
+      "GET /repos/{owner}/{repo}",
+      "GET /repos/{owner}/{repo}/actions/variables",
+      "GET /repos/{owner}/{repo}/check-runs/{check_run_id}",
+      "GET /repos/{owner}/{repo}/collaborators",
+      "GET /repos/{owner}/{repo}/commits",
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/environments",
+      "GET /repos/{owner}/{repo}/environments/{environment_name}/deployment_protection_rules",
+      "GET /repos/{owner}/{repo}/environments/{environment_name}/variables",
+      "GET /repos/{owner}/{repo}/git/ref/{ref}",
+      "GET /repos/{owner}/{repo}/invitations",
+      "GET /repos/{owner}/{repo}/issues/comments/{comment_id}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "GET /repos/{owner}/{repo}/labels",
+      "GET /repos/{owner}/{repo}/labels/{name}",
+      "GET /repos/{owner}/{repo}/milestones",
+      "GET /repos/{owner}/{repo}/teams",
+      "PATCH /repos/{owner}/{repo}",
+      "PATCH /repos/{owner}/{repo}/actions/variables/{name}",
+      "PATCH /repos/{owner}/{repo}/check-runs/{check_run_id}",
+      "PATCH /repos/{owner}/{repo}/environments/{environment_name}/variables/{name}",
+      "PATCH /repos/{owner}/{repo}/milestones/{milestone_number}",
+      "POST /app/installations/{installation_id}/access_tokens",
+      "POST /orgs/{org}/repos",
+      "POST /repos/{owner}/{repo}/check-runs",
+      "POST /repos/{owner}/{repo}/git/refs",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/labels",
+      "POST /repos/{owner}/{repo}/milestones",
+      "POST /repos/{owner}/{repo}/pulls",
+      "PUT /orgs/{org}/teams/{team_slug}/repos/{owner}/{repo}",
+      "PUT /repos/{owner}/{repo}/collaborators/{username}",
+      "PUT /repos/{owner}/{repo}/contents/{path}"
+    ],
+    "permissions": {
+      "actions": "read",
+      "actions_variables": "write",
+      "administration": "write",
+      "checks": "write",
+      "contents": "write",
+      "environments": "write",
+      "members": "read",
+      "organization_custom_org_roles": "read",
+      "pull_requests": "write"
+    },
+    "unaccounted": [
+      {
+        "finding": "unresolved_route",
+        "method": "GET",
+        "template": null
+      }
+    ],
+    "audit": [
+      {
+        "permission": "actions",
+        "verdict": "needed",
+        "granted": "read",
+        "needed": "read"
+      },
+      {
+        "permission": "actions_variables",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "administration",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "checks",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "contents",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "enterprise_organization_installation_repositories",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "enterprise_organization_installations",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "environments",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "issues",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "members",
+        "verdict": "excess",
+        "granted": "write",
+        "needed": "read"
+      },
+      {
+        "permission": "organization_administration",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "organization_custom_org_roles",
+        "verdict": "excess",
+        "granted": "write",
+        "needed": "read"
+      },
+      {
+        "permission": "organization_custom_properties",
+        "verdict": "excess",
+        "granted": "admin",
+        "needed": "read"
+      },
+      {
+        "permission": "organization_custom_roles",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "pull_requests",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "repository_custom_properties",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      },
+      {
+        "permission": "statuses",
+        "verdict": "unused",
+        "granted": "write",
+        "needed": null
+      }
+    ]
+  },
+  {
+    "name": "googleapis/release-please",
+    "commit": "914574e05d113ecf8e51087066ac44c1c7142065",
+    "requests": 90,
+    "routes": [
+      "GET /repos/{owner}/{repo}",
+      "GET /repos/{owner}/{repo}/commits/{ref}",
+      "GET /repos/{owner}/{repo}/git/blobs/{file_sha}",
+      "GET /repos/{owner}/{repo}/git/ref/{ref}",
+      "GET /repos/{owner}/{repo}/git/trees/{tree_sha}",
+      "GET /repos/{owner}/{repo}/pulls",
+      "PATCH /repos/{owner}/{repo}/git/refs/{ref}",
+      "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
+      "POST /repos/{owner}/{repo}/git/refs",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/releases",
+      "POST /repos/{owner}/{repo}/releases/generate-notes",
+      "PUT /repos/{owner}/{repo}/contents/{path}"
+    ],
+    "permissions": {
+      "contents": "write",
+      "pull_requests": "write"
+    },
+    "unaccounted": [
+      {
+        "finding": "graphql",
+        "method": "POST",
+        "template": null
+      }
+    ]
+  },
+  {
+    "name": "release-drafter/release-drafter",
+    "commit": "51873b0199307c8541ec8abb6a583fbcdb6ddfa9",
+    "requests": 218,
+    "routes": [
+      "DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}",
+      "DELETE /repos/{owner}/{repo}/releases/assets/{asset_id}",
+      "GET /repos/{owner}/{repo}",
+      "GET /repos/{owner}/{repo}/commits/{ref}",
+      "GET /repos/{owner}/{repo}/compare/{basehead}",
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/git/ref/{ref}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "GET /repos/{owner}/{repo}/pulls",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "GET /repos/{owner}/{repo}/releases",
+      "GET /repos/{owner}/{repo}/releases/tags/{tag}",
+      "GET /repos/{owner}/{repo}/releases/{release_id}/assets",
+      "GET /user",
+      "PATCH /repos/{owner}/{repo}/releases/{release_id}",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "POST /repos/{owner}/{repo}/releases"
+    ],
+    "permissions": {
+      "contents": "write",
+      "issues": "read",
+      "pull_requests": "write"
+    },
+    "unaccounted": [
+      {
+        "finding": "graphql",
+        "method": "POST",
+        "template": null
+      },
+      {
+        "finding": "missing_evidence",
+        "method": "POST",
+        "template": "/repos/{owner}/{repo}/releases/{release_id}/assets"
+      }
+    ]
+  },
+  {
+    "name": "renovatebot/renovate",
+    "commit": "97fba23c708d2a906c1045d6f8affbf9b274be91",
+    "requests": 1124,
+    "routes": [
+      "DELETE /repos/{owner}/{repo}/issues/comments/{comment_id}",
+      "DELETE /repos/{owner}/{repo}/issues/{issue_number}/labels/{name}",
+      "GET /installation/repositories",
+      "GET /repos/{owner}/{repo}/branches/{branch}",
+      "GET /repos/{owner}/{repo}/commits",
+      "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "GET /repos/{owner}/{repo}/commits/{ref}/status",
+      "GET /repos/{owner}/{repo}/commits/{ref}/statuses",
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/dependabot/alerts",
+      "GET /repos/{owner}/{repo}/forks",
+      "GET /repos/{owner}/{repo}/git/commits/{commit_sha}",
+      "GET /repos/{owner}/{repo}/git/matching-refs/{ref}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}",
+      "GET /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "GET /repos/{owner}/{repo}/pulls",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "GET /repos/{owner}/{repo}/releases/tags/{tag}",
+      "GET /user",
+      "GET /user/emails",
+      "GET /user/repos",
+      "PATCH /repos/{owner}/{repo}",
+      "PATCH /repos/{owner}/{repo}/git/refs/{ref}",
+      "PATCH /repos/{owner}/{repo}/issues/comments/{comment_id}",
+      "PATCH /repos/{owner}/{repo}/issues/{issue_number}",
+      "PATCH /repos/{owner}/{repo}/pulls/{pull_number}",
+      "POST /repos/{owner}/{repo}/forks",
+      "POST /repos/{owner}/{repo}/git/commits",
+      "POST /repos/{owner}/{repo}/git/refs",
+      "POST /repos/{owner}/{repo}/git/trees",
+      "POST /repos/{owner}/{repo}/issues",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/assignees",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "POST /repos/{owner}/{repo}/pulls",
+      "POST /repos/{owner}/{repo}/pulls/{pull_number}/requested_reviewers",
+      "POST /repos/{owner}/{repo}/statuses/{sha}",
+      "PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge"
+    ],
+    "permissions": {
+      "administration": "write",
+      "checks": "read",
+      "contents": "write",
+      "emails": "read",
+      "issues": "write",
+      "pull_requests": "write",
+      "statuses": "write",
+      "vulnerability_alerts": "read"
+    },
+    "unaccounted": [
+      {
+        "finding": "unresolved_route",
+        "method": "GET",
+        "template": null
+      },
+      {
+        "finding": "unresolved_route",
+        "method": "PATCH",
+        "template": null
+      },
+      {
+        "finding": "graphql",
+        "method": "POST",
+        "template": null
+      },
+      {
+        "finding": "unresolved_route",
+        "method": "POST",
+        "template": null
+      }
+    ]
+  },
+  {
+    "name": "repository-settings/app",
+    "commit": "d8cdaf1858485e5c3050b6a7cd39ee4f574d980f",
+    "requests": 175,
+    "routes": [
+      "DELETE /repos/{owner}/{repo}/automated-security-fixes",
+      "DELETE /repos/{owner}/{repo}/branches/{branch}/protection",
+      "DELETE /repos/{owner}/{repo}/collaborators/{username}",
+      "DELETE /repos/{owner}/{repo}/environments/{environment_name}",
+      "DELETE /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies/{branch_policy_id}",
+      "DELETE /repos/{owner}/{repo}/labels/{name}",
+      "DELETE /repos/{owner}/{repo}/milestones/{milestone_number}",
+      "DELETE /repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "DELETE /repos/{owner}/{repo}/vulnerability-alerts",
+      "DELETE /teams/{team_id}/repos/{owner}/{repo}",
+      "GET /orgs/{org}/teams/{team_slug}",
+      "GET /repos/{owner}/{repo}/collaborators",
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/environments",
+      "GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies",
+      "GET /repos/{owner}/{repo}/labels",
+      "GET /repos/{owner}/{repo}/milestones",
+      "GET /repos/{owner}/{repo}/rulesets",
+      "GET /repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "GET /repos/{owner}/{repo}/teams",
+      "PATCH /repos/{owner}/{repo}",
+      "PATCH /repos/{owner}/{repo}/labels/{name}",
+      "PATCH /repos/{owner}/{repo}/milestones/{milestone_number}",
+      "POST /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies",
+      "POST /repos/{owner}/{repo}/labels",
+      "POST /repos/{owner}/{repo}/milestones",
+      "POST /repos/{owner}/{repo}/rulesets",
+      "PUT /repos/{owner}/{repo}/automated-security-fixes",
+      "PUT /repos/{owner}/{repo}/branches/{branch}/protection",
+      "PUT /repos/{owner}/{repo}/collaborators/{username}",
+      "PUT /repos/{owner}/{repo}/environments/{environment_name}",
+      "PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}",
+      "PUT /repos/{owner}/{repo}/topics",
+      "PUT /repos/{owner}/{repo}/vulnerability-alerts",
+      "PUT /teams/{team_id}/repos/{owner}/{repo}"
+    ],
+    "permissions": {
+      "actions": "read",
+      "administration": "write",
+      "contents": "read",
+      "issues": "write",
+      "members": "read"
+    },
+    "unaccounted": []
+  },
+  {
+    "name": "semantic-release/github",
+    "commit": "00e9b6e74115cb01735b5df681394a0b86640387",
+    "requests": 393,
+    "routes": [
+      "GET /installation/repositories",
+      "GET /repos/{owner}/{repo}",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
+      "GET /repos/{owner}/{repo}/releases/tags/{tag}",
+      "PATCH /repos/{owner}/{repo}/issues/{issue_number}",
+      "PATCH /repos/{owner}/{repo}/releases/{release_id}",
+      "POST /repos/{owner}/{repo}/issues",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
+      "POST /repos/{owner}/{repo}/issues/{issue_number}/labels",
+      "POST /repos/{owner}/{repo}/releases"
+    ],
+    "permissions": {
+      "contents": "write",
+      "issues": "write",
+      "pull_requests": "read"
+    },
+    "unaccounted": [
+      {
+        "finding": "graphql",
+        "method": "POST",
+        "template": null
+      }
+    ]
+  },
+  {
+    "name": "wip/app",
+    "commit": "647b435af52141cf6cad6a3f8a0cef74cb5cab66",
+    "requests": 262,
+    "routes": [
+      "GET /installation/repositories",
+      "GET /marketplace_listing/accounts/{account_id}",
+      "GET /repos/{owner}/{repo}/commits/{ref}/check-runs",
+      "GET /repos/{owner}/{repo}/contents/{path}",
+      "GET /repos/{owner}/{repo}/pulls",
+      "GET /repos/{owner}/{repo}/pulls/{pull_number}/commits",
+      "POST /app/installations/{installation_id}/access_tokens",
+      "POST /repos/{owner}/{repo}/check-runs"
+    ],
+    "permissions": {
+      "checks": "write",
+      "contents": "read",
+      "pull_requests": "read"
+    },
+    "unaccounted": [],
+    "audit": [
+      {
+        "permission": "checks",
+        "verdict": "needed",
+        "granted": "write",
+        "needed": "write"
+      },
+      {
+        "permission": "merge_queues",
+        "verdict": "missing",
+        "granted": null,
+        "needed": "read"
+      },
+      {
+        "permission": "pull_requests",
+        "verdict": "needed",
+        "granted": "read",
+        "needed": "read"
+      },
+      {
+        "permission": "single_file",
+        "verdict": "needed",
+        "granted": "read",
+        "needed": "read"
+      }
+    ]
+  }
+]

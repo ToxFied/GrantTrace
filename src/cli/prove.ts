@@ -300,7 +300,7 @@ function renderProofSuccess(
     "Permission contract",
     ...renderPermissions(report.selectedPermissions),
     "",
-    "Manual keeps (retained, not proven necessary)",
+    "Manual keeps (your decision, not observed)",
     ...renderPermissions(
       Object.fromEntries(
         Object.entries(report.manualKeeps).map(([permission, keep]) => [

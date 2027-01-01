@@ -17,10 +17,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildContract } from "../../src/contract/build.js";
 import { loadObservations } from "../../src/contract/observation-file.js";
 import { serializeContract } from "../../src/contract/serialize.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 import { createRecorderConfig } from "../../src/octokit/config.js";
 import {
-  ApiVersionMismatchError,
   createGrantTracePlugin,
   RecorderPersistenceError,
 } from "../../src/octokit/plugin.js";
@@ -134,11 +133,11 @@ describe("Octokit recorder against a local stub", () => {
     expect(observations).toHaveLength(2);
     expect(observations[0]?.routeTemplate).toContain("{owner}");
     expect(observations[0]?.routeTemplate).toContain("{repo}");
-    expect(seenApiVersions).toEqual(["2026-03-10", "2026-03-10"]);
+    expect(seenApiVersions).toEqual([undefined, undefined]);
 
     const artifact = await readAllFiles(sessionDirectory);
     const report = renderAnalysisReport(
-      buildContract(observations, fixtureCatalog),
+      buildContract(observations, githubPermissionCatalog),
       observations.length,
     );
     const retained = `${artifact}\n${report}`;
@@ -175,10 +174,10 @@ describe("Octokit recorder against a local stub", () => {
     expect(await readAllFiles(sessionDirectory)).not.toContain(canary.owner);
   });
 
-  it("fails closed for malformed, missing, concrete, and GraphQL evidence", async () => {
+  it("records malformed, missing, and GraphQL evidence, and resolves concrete URLs without storing them", async () => {
     const octokit = createOctokit(sessionDirectory, baseUrl);
 
-    responseHeader = "issues=admin";
+    responseHeader = "issues=owner";
     await octokit.request(
       "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
       {
@@ -215,9 +214,12 @@ describe("Octokit recorder against a local stub", () => {
     expect(observations.map((observation) => observation.finding)).toEqual([
       "malformed_header",
       "missing_evidence",
-      "unresolved_route",
-      "unsupported_api",
+      null,
+      "graphql",
     ]);
+    expect(observations[2]?.routeTemplate).toBe(
+      "/repos/{owner}/{repo}/issues/{issue_number}/comments",
+    );
     const artifact = await readAllFiles(sessionDirectory);
     for (const canary of canaries) {
       expect(artifact).not.toContain(canary);
@@ -245,31 +247,22 @@ describe("Octokit recorder against a local stub", () => {
       join(sessionDirectory, "observations.ndjson"),
     );
     const forward = serializeContract(
-      buildContract(observations, fixtureCatalog),
+      buildContract(observations, githubPermissionCatalog),
     );
     const reverse = serializeContract(
-      buildContract([...observations].reverse(), fixtureCatalog),
+      buildContract([...observations].reverse(), githubPermissionCatalog),
     );
     expect(reverse).toBe(forward);
   });
 
-  it("refuses a conflicting explicit REST API version", async () => {
+  it("sends an explicit REST API version unchanged", async () => {
     const octokit = createOctokit(sessionDirectory, baseUrl);
-    await expect(
-      octokit.request(
-        "POST /repos/{owner}/{repo}/issues/{issue_number}/comments",
-        {
-          owner: canary.owner,
-          repo: canary.repository,
-          issue_number: 1,
-          body: "ignored",
-          headers: {
-            "x-github-api-version": "2022-11-28",
-          },
-        },
-      ),
-    ).rejects.toBeInstanceOf(ApiVersionMismatchError);
-    expect(seenApiVersions).toEqual([]);
+    await octokit.request("GET /repos/{owner}/{repo}/issues", {
+      owner: canary.owner,
+      repo: canary.repository,
+      headers: { "x-github-api-version": "2022-11-28" },
+    });
+    expect(seenApiVersions).toEqual(["2022-11-28"]);
   });
 
   it("keeps a recorder persistence failure fatal for the whole session", async () => {

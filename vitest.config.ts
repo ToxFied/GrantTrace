@@ -39,6 +39,7 @@ export default defineConfig({
         "src/permissions/schema.ts": permissionFileThresholds,
         "src/permissions/solver.ts": permissionFileThresholds,
         "src/routes/canonical.ts": routeFileThresholds,
+        "src/routes/table.ts": routeFileThresholds,
         "src/runtime/route.ts": routeFileThresholds,
         "src/security/bounded-file.ts": securityFileThresholds,
         "src/security/local-state.ts": securityFileThresholds,

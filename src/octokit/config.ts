@@ -12,11 +12,14 @@ import { z } from "zod";
 import type { PermissionCatalog } from "../evidence/catalog.js";
 import { githubPermissionCatalog } from "../evidence/catalog.js";
 import { ScenarioNameSchema } from "../permissions/schema.js";
+import { parseApiUrl } from "../runtime/api-url.js";
 
 const RecorderEnvironmentSchema = z.strictObject({
   GRANTTRACE_RECORDING: z.literal("1"),
   GRANTTRACE_SCENARIO: ScenarioNameSchema,
   GRANTTRACE_SESSION_DIR: z.string().min(1).max(4_096),
+  GRANTTRACE_API_URL: z.string().transform(parseApiUrl).optional(),
+  GRANTTRACE_SHOW_UNKNOWN: z.literal("1").optional(),
 });
 
 export type RecorderConfig = {
@@ -25,6 +28,10 @@ export type RecorderConfig = {
   observationsFile: string;
   markerFile: string;
   catalog: PermissionCatalog;
+  /** A stand-in for api.github.com that the test suite talks to. */
+  apiUrl: string | null;
+  /** Print the path of a request that matches no route. */
+  showUnknown: boolean;
 };
 
 export function loadRecorderConfig(
@@ -38,12 +45,18 @@ export function loadRecorderConfig(
     GRANTTRACE_RECORDING: environment["GRANTTRACE_RECORDING"],
     GRANTTRACE_SCENARIO: environment["GRANTTRACE_SCENARIO"],
     GRANTTRACE_SESSION_DIR: environment["GRANTTRACE_SESSION_DIR"],
+    GRANTTRACE_API_URL: environment["GRANTTRACE_API_URL"],
+    GRANTTRACE_SHOW_UNKNOWN: environment["GRANTTRACE_SHOW_UNKNOWN"],
   });
 
   return createRecorderConfig(
     parsed.GRANTTRACE_SCENARIO,
     parsed.GRANTTRACE_SESSION_DIR,
     githubPermissionCatalog,
+    {
+      apiUrl: parsed.GRANTTRACE_API_URL ?? null,
+      showUnknown: parsed.GRANTTRACE_SHOW_UNKNOWN === "1",
+    },
   );
 }
 
@@ -51,6 +64,10 @@ export function createRecorderConfig(
   scenarioInput: string,
   sessionDirectory: string,
   catalog: PermissionCatalog = githubPermissionCatalog,
+  {
+    apiUrl = null,
+    showUnknown = false,
+  }: { apiUrl?: string | null; showUnknown?: boolean } = {},
 ): RecorderConfig {
   const scenario = ScenarioNameSchema.parse(scenarioInput);
   validateSessionDirectory(sessionDirectory);
@@ -61,6 +78,8 @@ export function createRecorderConfig(
     observationsFile: join(sessionDirectory, "observations.ndjson"),
     markerFile: join(sessionDirectory, "plugin-loaded"),
     catalog,
+    apiUrl,
+    showUnknown,
   };
 }
 

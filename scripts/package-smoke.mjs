@@ -24,7 +24,6 @@ import {
 import { projectRoot, readPackageManifest } from "./lib/project.mjs";
 import { readTarGzip } from "./lib/tar.mjs";
 
-const smokeUndiciVersion = "7.16.0";
 const manifest = await readPackageManifest();
 validateManifest(manifest);
 const temporaryRoot = await mkdtemp(join(tmpdir(), "granttrace-package-"));
@@ -104,7 +103,6 @@ try {
       "--package-lock=false",
       tarballPath,
       `@octokit/core@${manifest.dependencies["@octokit/core"]}`,
-      `undici@${smokeUndiciVersion}`,
     ]),
     {
       cwd: installDirectory,
@@ -140,9 +138,8 @@ try {
     },
   );
   if (
-    !help.stdout.includes("Core workflow") ||
-    !help.stdout.includes("record     Run, observe, review") ||
-    !help.stdout.includes("granttrace record <name> -- <test-command>")
+    !help.stdout.includes("  audit ") ||
+    !help.stdout.includes("granttrace record <name> -- <test command>")
   ) {
     throw new Error("The installed CLI help is incomplete.");
   }
@@ -204,7 +201,7 @@ try {
       },
     );
     if (
-      !recorded.stdout.includes("GrantTrace initialized") ||
+      !recorded.stdout.includes("Created .granttrace/") ||
       !recorded.stdout.includes("GrantTrace record complete") ||
       !recorded.stderr.includes("GrantTrace contract review required")
     ) {
@@ -285,7 +282,7 @@ function validateManifest(value) {
     typeof value.dependencies?.["@octokit/core"] !== "string" ||
     value.private === true ||
     value.type !== "module" ||
-    value.engines?.node !== ">=22" ||
+    value.engines?.node !== "^22.15.0 || >=23.5.0" ||
     value.bin?.granttrace !== "dist/cli/bin.js" ||
     value.exports?.["."]?.types !== "./dist/index.d.ts" ||
     value.exports?.["."]?.import !== "./dist/index.js" ||
@@ -471,7 +468,6 @@ async function validatePnpmConsumer(input) {
       "--save-exact",
       input.tarballPath,
       `@octokit/core@${input.manifest.dependencies["@octokit/core"]}`,
-      `undici@${smokeUndiciVersion}`,
       "@types/node@22.20.1",
       "typescript@7.0.2",
     ]),
@@ -490,7 +486,6 @@ async function validatePnpmConsumer(input) {
     consumerManifest.devDependencies?.[input.manifest.name] === undefined ||
     consumerManifest.devDependencies?.["@octokit/core"] !==
       input.manifest.dependencies["@octokit/core"] ||
-    consumerManifest.devDependencies?.undici !== smokeUndiciVersion ||
     consumerManifest.devDependencies?.["@types/node"] !== "22.20.1" ||
     consumerManifest.devDependencies?.typescript !== "7.0.2"
   ) {
@@ -540,8 +535,8 @@ async function validatePnpmConsumer(input) {
   );
   assertCommandPassed(help, "The strict pnpm consumer could not run the CLI.");
   if (
-    !help.stdout.includes("record     Run, observe, review") ||
-    !help.stdout.includes("granttrace record <name> -- <test-command>")
+    !help.stdout.includes("  audit ") ||
+    !help.stdout.includes("granttrace record <name> -- <test command>")
   ) {
     throw new Error("The strict pnpm consumer could not run the CLI.");
   }
@@ -567,7 +562,7 @@ async function validatePnpmConsumer(input) {
       },
     );
     if (
-      !recorded.stdout.includes("GrantTrace initialized") ||
+      !recorded.stdout.includes("Created .granttrace/") ||
       !recorded.stdout.includes("GrantTrace record complete") ||
       !recorded.stderr.includes("GrantTrace contract review required")
     ) {
@@ -689,33 +684,19 @@ void permissions;
 
 function offlineScenarioSource() {
   return `import { Octokit } from "@octokit/core";
-import { MockAgent, setGlobalDispatcher } from "undici";
 
-const mockAgent = new MockAgent();
-mockAgent.disableNetConnect();
-mockAgent
-  .get("https://api.github.com")
-  .intercept({
-    method: "GET",
-    path: "/repos/offline-owner/offline-repository/contents/README.md",
-  })
-  .reply(200, {}, {
-    headers: {
-      "content-type": "application/json",
-      "x-accepted-github-permissions": "contents=read",
-    },
-  });
-setGlobalDispatcher(mockAgent);
-
-try {
-  const octokit = new Octokit();
-  await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
-    owner: "offline-owner",
-    repo: "offline-repository",
-    path: "README.md",
-  });
-} finally {
-  await mockAgent.close();
-}
+const octokit = new Octokit({
+  request: {
+    fetch: async () =>
+      Response.json({}, {
+        headers: { "x-accepted-github-permissions": "contents=read" },
+      }),
+  },
+});
+await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+  owner: "offline-owner",
+  repo: "offline-repository",
+  path: "README.md",
+});
 `;
 }

@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { diffContracts } from "../../src/contract/diff.js";
 import type { GrantTraceContract } from "../../src/contract/schema.js";
-import { fixtureCatalog } from "../../src/evidence/catalog.js";
+import type { PermissionLevel } from "../../src/permissions/types.js";
+import { githubPermissionCatalog } from "../../src/evidence/catalog.js";
 
 describe("contract diff classification", () => {
   it("separates additions and read-to-write escalations", () => {
@@ -51,8 +52,27 @@ describe("contract diff classification", () => {
     expect(diff.removals).toEqual([
       { permission: "contents", from: "read", to: null },
     ]);
-    expect(diff.warningOnly).toBe(false);
     expect(diff.hasBlockingChange).toBe(true);
+  });
+
+  it("does not block when only the tool or catalog version moved", () => {
+    const previous = contract({ issues: "write" });
+    const upgraded = {
+      ...previous,
+      toolVersion: "9.9.9",
+      catalog: { ...previous.catalog, version: "2026-03-10.20991231" },
+    };
+
+    expect(diffContracts(previous, upgraded)).toMatchObject({
+      semanticChange: true,
+      toolVersionChanged: true,
+      catalogChanged: true,
+      hasBlockingChange: false,
+    });
+    expect(
+      diffContracts(previous, { ...upgraded, apiVersion: "2099-01-01" })
+        .hasBlockingChange,
+    ).toBe(true);
   });
 
   it("shows scenario provenance changes even when the route union is unchanged", () => {
@@ -99,7 +119,7 @@ function contract(
     schemaVersion: 3,
     toolVersion: "0.1.0-beta.1",
     apiVersion: "2026-03-10",
-    catalog: fixtureCatalog.identity,
+    catalog: githubPermissionCatalog.identity,
     scenarios: [{ name: "triage-integration" }],
     routes: Object.entries(selectedPermissions).map(([permission, level]) =>
       route(
@@ -120,7 +140,7 @@ function route(
   method: "GET" | "POST",
   template: string,
   permission: string,
-  level: "read" | "write",
+  level: PermissionLevel,
 ): GrantTraceContract["routes"][number] {
   return {
     method,

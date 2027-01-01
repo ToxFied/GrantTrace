@@ -1,4 +1,4 @@
-export type PermissionLevel = "read" | "write";
+export type PermissionLevel = "read" | "write" | "admin";
 
 export type PermissionTerm = {
   permission: string;

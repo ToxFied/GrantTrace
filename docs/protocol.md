@@ -12,11 +12,12 @@ protocol implemented by GrantTrace.
 - Contract schema: `3`
 - Proof-report schema: `3`
 - Tool version: `0.1.0-beta.2`
-- Pinned GitHub REST API: `2026-03-10`
-- Offline catalog source: `github-docs`
-- Offline catalog version: `2026-03-10.20260723.1`
-- Catalog identity: SHA-256 over sorted canonical entries, permission DNF, and
-  official documentation URL
+- GitHub REST API: `2026-03-10`, with `2022-11-28` accepted because GitHub
+  publishes the same permissions for both
+- Catalog source: `github-docs`
+- Catalog version: `2026-03-10.20261231`, the API version and the date of the
+  `github/docs` commit it was generated from
+- Catalog identity: SHA-256 over the generated rows
 
 Contract, observation, and report objects are strict. Unknown schema versions
 and unrecognized fields fail validation.
@@ -28,12 +29,12 @@ The protocol supports one claim:
 > For the GitHub REST operations exercised by these named, recorded
 > scenarios, these are the permissions the scenarios demonstrably require.
 
-The claim is bounded by dynamic scenario coverage and the supported recorder
-paths. The injected Node preload observes global-`fetch` traffic targeting
-exactly `https://api.github.com`, including standard Octokit requests. The
-explicit Octokit adapter covers compatible custom transports. The claim does
-not extend to unexecuted code, unsupported runtimes or endpoints, or traffic
-that bypasses both paths.
+The claim is bounded by what the scenarios run and what the recorder sees. The
+preload observes requests to `https://api.github.com` and
+`https://uploads.github.com` made through the global `fetch`, `@octokit/request`
+or `node:http`, and to one more base URL when `--api-url` names it. The explicit Octokit adapter covers compatible clients it
+misses. The claim does not extend to unexecuted code, other runtimes or
+endpoints, or traffic that bypasses both.
 
 ## Accepted-permissions grammar
 
@@ -44,7 +45,7 @@ header       = conjunction (";" conjunction)*
 conjunction  = term ("," term)*
 term         = permission "=" level
 permission   = lowercase snake case identifier
-level        = "read" | "write"
+level        = "read" | "write" | "admin"
 ```
 
 GrantTrace trims separator-adjacent whitespace, sorts and deduplicates exact
@@ -53,7 +54,7 @@ terms and alternatives, and rejects:
 - empty headers, alternatives, or terms;
 - missing or repeated `=`;
 - malformed permission names;
-- levels other than `read` or `write`; and
+- levels other than `read`, `write`, or `admin`; and
 - the same permission at conflicting levels within one conjunction.
 
 Input header text is never copied into an error.
@@ -86,14 +87,18 @@ Missing evidence is not an empty requirement.
 For one permission:
 
 ```text
-absent < read < write
+absent < read < write < admin
 ```
 
 Different permission names are incomparable. A route requirement is
 disjunctive normal form: an OR of one or more AND conjunctions.
 
-GitHub currently models `admin` for at least one permission. GrantTrace does
-not. Any unsupported level fails closed.
+GitHub uses `admin` for a few permissions. Any other level fails closed.
+
+A term can be marked conditional when GitHub says that only some requests need
+it, such as `workflows: write` for files under `.github/workflows`. The solver
+ignores conditional terms. Reports list each one that the selected permissions
+do not already cover.
 
 ## Observation
 
@@ -114,20 +119,25 @@ type Observation = {
     | "missing_evidence"
     | "malformed_header"
     | "evidence_contradiction"
-    | "unsupported_api";
+    | "unsupported_api"
+    | "graphql";
 };
 ```
 
 The recorder accepts route identity only when it can resolve method and path to
-exactly one canonical template in the pinned catalog. The injected fetch path
-matches only the exact `https://api.github.com` origin and a supported path
-against that catalog without persisting the concrete URL. Off-origin responses
-are ignored even when they include `X-Accepted-GitHub-Permissions`; they cannot
-contribute automatic runtime evidence. The explicit Octokit adapter can supply
-its pre-expansion relative canonical template.
+exactly one canonical template in the pinned catalog. At each path segment a
+literal beats a single parameter, which beats a parameter that may contain
+slashes, such as `{path}` or `{ref}`. `HEAD` resolves as `GET`, and the
+undocumented `/repositories/{id}` and `/organizations/{id}` forms that GitHub
+uses in pagination links resolve to the documented route.
+
+The preload matches GitHub's two API origins and the base URL given with
+`--api-url`, and never persists the concrete URL. Other origins are ignored. The explicit Octokit adapter can supply its
+pre-expansion relative canonical template.
+
 GraphQL, unsupported API versions, ambiguous or unmatched GitHub paths, and
-unsafe candidates never undergo generic redaction: the candidate is discarded
-and a safe finding blocks.
+unsafe candidates never undergo generic redaction. The candidate is discarded
+and a safe finding remains.
 
 No raw header, URL, query, body, response, error, authentication value, owner,
 repository, or resource identifier is stored.
@@ -156,6 +166,11 @@ compatibility):
 14. only in an interactive terminal, asks for explicit acceptance with a
     default of no.
 
+The recorder notes each request on disk before it is sent and again once its
+observation is saved. A request without the second note, because its worker was
+killed or the process exited first, still counts, with no status and no runtime
+header.
+
 A failed, interrupted, timed-out, unobserved, or empty child never replaces the
 prior successful recording. An unresponsive child receives a bounded
 force-kill escalation. A cleanup failure also prevents persistence.
@@ -170,15 +185,21 @@ For each canonical route:
 1. malformed runtime evidence blocks;
 2. valid runtime and catalog DNF are canonicalized independently;
 3. equal sources retain both provenance labels;
-4. unequal sources become `evidence_contradiction`;
+4. sources that accept different permission sets become
+   `evidence_contradiction`;
 5. absent runtime evidence may use a known catalog requirement;
 6. no usable source becomes `missing_evidence`; and
-7. unknown routes and unsupported APIs remain blocking unknowns.
+7. unknown routes, GraphQL and unsupported API versions remain unknowns.
+
+An unknown blocks until a person accepts it with `check --accept
+--allow-unknown`. Accepted unknowns stay in the contract, and only a new one
+blocks a later check.
 
 No source silently wins a disagreement.
 
-The automatic runtime source is origin-bound: only a response to an exact
-`https://api.github.com` request is eligible. A known GitHub route with no
+The automatic runtime source is origin-bound. Only a response to a request to one
+of GitHub's two API origins is eligible. The header is ignored on responses from
+an `--api-url` server. A known GitHub route with no
 runtime header remains eligible for the pinned-catalog fallback.
 
 Observations for the same route are merged deterministically. The route stores
@@ -325,7 +346,7 @@ A manual keep is:
 
 ```ts
 type ManualKeep = {
-  level: "read" | "write";
+  level: "read" | "write" | "admin";
   reason: string; // trimmed, 1–240 plain-text characters
 };
 ```
@@ -365,11 +386,12 @@ includes:
 - attribution additions/removals;
 - DNF or evidence-provenance changes;
 - manual-keep additions/removals/updates;
-- tool, API, or catalog identity changes; and
 - schema migration identifiers.
 
-Unknown, malformed, unsupported, or contradictory evidence exits `7` before
-acceptance. `check --accept`, or an explicit yes to the interactive `record`
+A new tool, API or catalog version alone is not a semantic difference. `check`
+passes and says so, because routes, requirements and permissions are unchanged.
+
+An unknown that has not been accepted exits `7`. `check --accept`, or an explicit yes to the interactive `record`
 prompt, writes the exact reviewed v3 contract atomically. Contract acceptance,
 manual-keep mutation, and frontier selection are refused when `CI` is enabled
 or `GITHUB_ACTIONS=true`, before acquiring the mutation lock or writing. There
