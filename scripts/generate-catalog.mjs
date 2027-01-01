@@ -264,7 +264,7 @@ async function loadWebhookEvents() {
 function eventRequirement(documentation) {
   const match =
     /must have at least (read|write)-level access for the ((?:"[^"]+"(?: or )?)+) ?([a-z ]*?) ?permissions?\b/u.exec(
-      documentation.replaceAll(/<[^>]+>/gu, ""),
+      documentation.replaceAll(/<[^>]+>|[<>]/gu, ""),
     );
   if (match === null) {
     if (/-level access for the/u.test(documentation)) {
