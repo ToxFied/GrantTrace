@@ -96,6 +96,9 @@ POST /repos/{owner}/{repo}/issues/{issue_number}/comments
   Octokit  octokit.rest.issues.createComment
 ```
 
+The npm beta is older than this README. Until the next release, `audit` and
+`explain` need a [checkout of this repository](#development).
+
 ## How it works
 
 1. **Record.** A preload in the test process sees requests made with `fetch`,
