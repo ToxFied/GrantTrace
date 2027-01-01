@@ -259,12 +259,17 @@ async function loadWebhookEvents() {
   );
 }
 
+/** The text between tags. It is only searched, never shown as HTML. */
+function textOf(html) {
+  return html.split(/<[^>]*>/u).join("");
+}
+
 // GitHub states these only in prose, always in this one sentence:
 // must have at least read-level access for the "Issues" repository permission.
 function eventRequirement(documentation) {
   const match =
     /must have at least (read|write)-level access for the ((?:"[^"]+"(?: or )?)+) ?([a-z ]*?) ?permissions?\b/u.exec(
-      documentation.replaceAll(/<[^>]+>|[<>]/gu, ""),
+      textOf(documentation),
     );
   if (match === null) {
     if (/-level access for the/u.test(documentation)) {
